@@ -313,3 +313,23 @@ p { max-width: 62ch; }
 .legal-page h2 { font-size: var(--step-1); max-width: none; margin: 2.25rem 0 0.5rem; }
 .legal-page p, .legal-page li { color: var(--ink-2); }
 .draft-banner { padding: 0.9rem 1.1rem; border-left: 4px solid var(--restored); background: var(--surface); color: var(--ink); max-width: none; }
+
+/* ---------- waitlist ---------- */
+.waitlist { background: var(--surface); border-block: 1px solid var(--line); }
+.waitlist[hidden] { display: none; }
+.waitlist-grid { display: grid; gap: 2rem 4rem; align-items: center; }
+@media (min-width: 56rem) { .waitlist-grid { grid-template-columns: 1.1fr 1fr; } }
+.waitlist h2 { max-width: 16ch; }
+.waitlist p { color: var(--ink-2); }
+.waitlist form label:not(.check) { display: block; margin-bottom: 0.4rem; font-weight: 600; }
+.wl-row { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.wl-row input[type="email"] {
+  flex: 1 1 14rem; min-height: 2.75rem; padding: 0.55rem 0.9rem;
+  font: 500 1rem/1 var(--text); color: var(--ink); background: var(--bg);
+  border: 2px solid var(--ink-2); border-radius: var(--radius);
+}
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.check { display: flex; gap: 0.6rem; align-items: flex-start; margin-top: 0.9rem; color: var(--ink-2); font-size: var(--step--1); }
+.check input { width: 1.15rem; height: 1.15rem; margin-top: 0.15rem; flex: none; accent-color: var(--accent); }
+.wl-status { margin: 0.75rem 0 0; min-height: 1.5em; color: var(--ink); font-weight: 600; }
+.waitlist .placeholder-note { margin-top: 0.5rem; }

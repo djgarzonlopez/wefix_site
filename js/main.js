@@ -3,6 +3,10 @@
 // Where "Upload a photo" should go once the app exists. Leave empty to keep links inert.
 const APP_URL = "";
 
+// Waitlist endpoint: a URL that accepts a POST with form fields (email, consent) and returns 2xx.
+// While empty, the waitlist section stays hidden. Add ?waitlist=preview to the URL to see it anyway.
+const WAITLIST_URL = "";
+
 // ?theme=warm switches to palette B (navy / peach / sand) for comparing.
 (function theme() {
   const t = new URLSearchParams(location.search).get("theme");
@@ -71,3 +75,39 @@ tabs.forEach((tab, i) => {
     selectTab(next);
   });
 });
+
+// ---------- waitlist ----------
+(function waitlist() {
+  const section = document.getElementById("waitlist");
+  const form = document.getElementById("waitlist-form");
+  if (!section || !form) return;
+  const preview = new URLSearchParams(location.search).get("waitlist") === "preview";
+  if (!WAITLIST_URL && !preview) return;
+  section.hidden = false;
+
+  const status = form.querySelector(".wl-status");
+  const email = form.elements.email;
+  const button = form.querySelector("button");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    status.textContent = "";
+    if (form.elements.website.value) return; // honeypot
+    if (!form.checkValidity()) {
+      status.textContent = !email.validity.valid
+        ? "Enter a valid email address."
+        : "Tick the box to agree to be emailed.";
+      (!email.validity.valid ? email : form.elements.consent).focus();
+      return;
+    }
+    if (!WAITLIST_URL) { status.textContent = "Preview only: no waitlist endpoint is set yet."; return; }
+    button.disabled = true;
+    try {
+      const res = await fetch(WAITLIST_URL, { method: "POST", body: new FormData(form), headers: { Accept: "application/json" } });
+      if (!res.ok) throw new Error(res.status);
+      form.reset();
+      status.textContent = "You're on the list. We'll email you at launch.";
+    } catch (err) {
+      status.textContent = "That didn't go through. Check your connection and try again.";
+    } finally { button.disabled = false; }
+  });
+})();
