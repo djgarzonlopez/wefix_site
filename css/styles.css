@@ -316,7 +316,7 @@ p { max-width: 62ch; }
 
 /* ---------- waitlist ---------- */
 .waitlist { background: var(--surface); border-block: 1px solid var(--line); }
-.waitlist[hidden] { display: none; }
+.wl-row button:disabled, .wl-row input:disabled { opacity: 0.55; cursor: not-allowed; }
 .waitlist-grid { display: grid; gap: 2rem 4rem; align-items: center; }
 @media (min-width: 56rem) { .waitlist-grid { grid-template-columns: 1.1fr 1fr; } }
 .waitlist h2 { max-width: 16ch; }

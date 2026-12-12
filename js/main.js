@@ -4,7 +4,7 @@
 const APP_URL = "";
 
 // Waitlist endpoint: a URL that accepts a POST with form fields (email, consent) and returns 2xx.
-// While empty, the waitlist section stays hidden. Add ?waitlist=preview to the URL to see it anyway.
+// While empty, the section is shown but the form is disabled ("Opening soon").
 const WAITLIST_URL = "";
 
 // ?theme=warm switches to palette B (navy / peach / sand) for comparing.
@@ -78,16 +78,20 @@ tabs.forEach((tab, i) => {
 
 // ---------- waitlist ----------
 (function waitlist() {
-  const section = document.getElementById("waitlist");
   const form = document.getElementById("waitlist-form");
-  if (!section || !form) return;
-  const preview = new URLSearchParams(location.search).get("waitlist") === "preview";
-  if (!WAITLIST_URL && !preview) return;
-  section.hidden = false;
-
+  if (!form) return;
   const status = form.querySelector(".wl-status");
   const email = form.elements.email;
   const button = form.querySelector("button");
+
+  // No endpoint yet: show the offer, but keep the form closed so nobody types an email into nothing.
+  if (!WAITLIST_URL) {
+    [...form.elements].forEach((el) => { el.disabled = true; });
+    button.textContent = "Opening soon";
+    status.textContent = "The waitlist opens shortly. Check back soon.";
+    return;
+  }
+
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     status.textContent = "";
@@ -99,7 +103,6 @@ tabs.forEach((tab, i) => {
       (!email.validity.valid ? email : form.elements.consent).focus();
       return;
     }
-    if (!WAITLIST_URL) { status.textContent = "Preview only: no waitlist endpoint is set yet."; return; }
     button.disabled = true;
     try {
       const res = await fetch(WAITLIST_URL, { method: "POST", body: new FormData(form), headers: { Accept: "application/json" } });
