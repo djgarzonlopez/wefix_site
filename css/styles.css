@@ -103,7 +103,7 @@ a:hover { text-decoration-thickness: 2px; }
   font: 700 1.5rem/1 var(--display); font-stretch: 85%;
   letter-spacing: -0.02em; color: var(--ink); text-decoration: none;
 }
-.brand svg { width: 1.7rem; height: 1.7rem; flex: none; }
+.brand img { width: auto; height: 2.75rem; }
 
 .nav { display: flex; align-items: center; gap: clamp(1rem, 3vw, 2rem); }
 .nav a:not(.btn) { color: var(--ink); text-decoration: none; font-weight: 500; }
