@@ -275,3 +275,41 @@ p { max-width: 62ch; }
 .site-footer a { color: var(--on-band); }
 .site-footer nav { display: flex; gap: 1.5rem; flex-wrap: wrap; }
 .site-footer .legal { max-width: 56ch; margin: 0; }
+
+/* ---------- examples (four small sliders) ---------- */
+.lead { margin: 0 0 2rem; font-size: var(--step-1); line-height: 1.45; color: var(--ink-2); }
+.example-grid { display: grid; gap: clamp(1.5rem, 3vw, 2.25rem) clamp(1.25rem, 3vw, 2rem); }
+@media (min-width: 52rem) { .example-grid { grid-template-columns: 1fr 1fr; } }
+.example { margin: 0; }
+.example figcaption { margin-top: 0.75rem; color: var(--ink-2); max-width: 52ch; }
+.example figcaption strong { color: var(--ink); font-weight: 600; margin-right: 0.35em; }
+.compare.small { max-height: none; }
+.compare.small .handle::after { width: 2.25rem; height: 2.25rem; margin: -1.125rem 0 0 -1.125rem; background-size: 11px 2px, 2px 11px; }
+.compare.small .tag { bottom: 0.6rem; padding: 0.3rem 0.55rem; }
+.compare.small .tag.left { left: 0.6rem; }
+.compare.small .tag.right { right: 0.6rem; }
+.examples .demo-note { margin-top: 1.5rem; }
+
+/* ---------- who it's for ---------- */
+.who { background: var(--surface); }
+.use-rows { margin-top: 2rem; border-top: 1px solid var(--line); }
+.use-row { display: grid; gap: 0.5rem 2rem; padding-block: 1.6rem; border-bottom: 1px solid var(--line); align-items: baseline; }
+@media (min-width: 52rem) { .use-row { grid-template-columns: 18rem 1fr; } }
+.use-row h3 { margin: 0; font-size: var(--step-1); }
+.use-row p { margin: 0; color: var(--ink-2); }
+
+/* ---------- rights and privacy ---------- */
+.trust .two-up h3 { font-size: var(--step-1); }
+.trust .plain-list { margin-top: 0.75rem; }
+.trust .placeholder-note { margin-top: 1.25rem; }
+
+/* ---------- pricing extras ---------- */
+.included { margin-top: 2rem; max-width: 52rem; }
+
+/* ---------- legal draft pages ---------- */
+.legal-page { padding-block: clamp(2rem, 5vw, 4rem) clamp(3rem, 7vw, 6rem); }
+.legal-page .wrap { max-width: 46rem; }
+.legal-page h1 { font: 800 var(--step-3)/1 var(--display); font-stretch: 82%; letter-spacing: -0.02em; margin: 0 0 1rem; }
+.legal-page h2 { font-size: var(--step-1); max-width: none; margin: 2.25rem 0 0.5rem; }
+.legal-page p, .legal-page li { color: var(--ink-2); }
+.draft-banner { padding: 0.9rem 1.1rem; border-left: 4px solid var(--restored); background: var(--surface); color: var(--ink); max-width: none; }

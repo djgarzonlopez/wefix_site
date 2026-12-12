@@ -4,10 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WeFix: upscale small photos, restore old ones</title>
-  <meta name="claude:search" content="Marketing landing page for WeFix, a photo upscaling and old-photo restoration product. A before/after slider shows a pixelated original resolving into a sharp image, with tabs for Upscale and Restore. Light mist background, ink type, indigo buttons and aqua accents; sections on what it does, how it works, placeholder pricing and questions. Draft concept page with sample illustrations.">
+  <meta name="claude:search" content="Marketing landing page for WeFix, a photo upscaling and old-photo restoration product. A before/after slider shows a pixelated original resolving into a sharp image, with tabs for Upscale and Restore. Light mist background, ink type, indigo buttons and aqua accents; sections on what it does, four repair examples with their own sliders, how it works, who it is for, privacy and rights, placeholder pricing and questions. Draft concept page with sample illustrations.">
 
-  <meta name="description" content="WeFix enlarges low-resolution photos and repairs scratches, fading and stains in old prints. One upload, one tool.">
+  <meta name="description" content="WeFix enlarges low-resolution photos and repairs scratches, fading, stains and blur in old prints. One upload, one tool.">
   <meta name="theme-color" content="#f4f6fb">
+  <link rel="canonical" href="https://wefix.pics/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="WeFix">
+  <meta property="og:title" content="WeFix: upscale small photos, restore old ones">
+  <meta property="og:description" content="Enlarge low-resolution photos and repair scratches, fading, stains and blur in old prints. One upload, one tool.">
+  <meta property="og:url" content="https://wefix.pics/">
+  <meta property="og:image" content="https://wefix.pics/assets/img/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="WeFix: every pixel, back in place. A before and after split of a lakeside cabin photo.">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/styles.css">
@@ -31,6 +42,7 @@
       </a>
       <nav class="nav" aria-label="Main">
         <a href="#what">What it does</a>
+        <a href="#examples">Examples</a>
         <a href="#how">How it works</a>
         <a href="#pricing">Pricing</a>
         <a href="#faq">Questions</a>
@@ -112,6 +124,60 @@
       </div>
     </section>
 
+    <section id="examples" class="examples">
+      <div class="wrap">
+        <h2>Four kinds of damage, four fixes.</h2>
+        <p class="lead">Most old prints fail in one of these ways. Drag each handle to compare.</p>
+        <div class="example-grid">
+          <figure class="example">
+            <div class="compare small">
+              <img src="assets/img/scene-960.jpg" width="960" height="640" loading="lazy" alt="The lakeside cabin scene, clean and free of scratches and dust.">
+              <img class="before" src="assets/img/repair-scratches.jpg" width="960" height="640" loading="lazy" alt="">
+              <div class="handle"></div>
+              <span class="tag left">Original</span>
+              <span class="tag right">WeFix</span>
+              <input type="range" min="0" max="100" value="50" aria-label="Compare the original with the WeFix result: scratches and dust">
+            </div>
+            <figcaption><strong>Scratches and dust</strong> White lines, hairs and specks from years in an album or a drawer.</figcaption>
+          </figure>
+          <figure class="example">
+            <div class="compare small">
+              <img src="assets/img/scene-960.jpg" width="960" height="640" loading="lazy" alt="The lakeside cabin scene with full colour and contrast restored.">
+              <img class="before" src="assets/img/repair-fading.jpg" width="960" height="640" loading="lazy" alt="">
+              <div class="handle"></div>
+              <span class="tag left">Original</span>
+              <span class="tag right">WeFix</span>
+              <input type="range" min="0" max="100" value="50" aria-label="Compare the original with the WeFix result: faded colour">
+            </div>
+            <figcaption><strong>Faded colour</strong> Washed-out contrast and a yellow cast from light and age.</figcaption>
+          </figure>
+          <figure class="example">
+            <div class="compare small">
+              <img src="assets/img/scene-960.jpg" width="960" height="640" loading="lazy" alt="The lakeside cabin scene with no stains, fold lines or torn corners.">
+              <img class="before" src="assets/img/repair-stains.jpg" width="960" height="640" loading="lazy" alt="">
+              <div class="handle"></div>
+              <span class="tag left">Original</span>
+              <span class="tag right">WeFix</span>
+              <input type="range" min="0" max="100" value="50" aria-label="Compare the original with the WeFix result: stains, creases and tears">
+            </div>
+            <figcaption><strong>Stains, creases and tears</strong> Water rings, fold lines and missing corners filled in.</figcaption>
+          </figure>
+          <figure class="example">
+            <div class="compare small">
+              <img src="assets/img/scene-960.jpg" width="960" height="640" loading="lazy" alt="The lakeside cabin scene, sharp and with fine grain.">
+              <img class="before" src="assets/img/repair-blur.jpg" width="960" height="640" loading="lazy" alt="">
+              <div class="handle"></div>
+              <span class="tag left">Original</span>
+              <span class="tag right">WeFix</span>
+              <input type="range" min="0" max="100" value="50" aria-label="Compare the original with the WeFix result: blur and grain">
+            </div>
+            <figcaption><strong>Blur and grain</strong> Soft focus and film grain on family snapshots.</figcaption>
+          </figure>
+        </div>
+        <p class="demo-note">Sample illustrations made for this page. Real before and after pairs will replace them before launch.</p>
+      </div>
+    </section>
+
     <section id="how">
       <div class="wrap">
         <h2>Upload, choose, download.</h2>
@@ -129,6 +195,50 @@
             <p>Compare the result with your original, then download the full-resolution file.</p>
           </li>
         </ol>
+      </div>
+    </section>
+
+    <section id="who" class="who">
+      <div class="wrap">
+        <h2>Made for the box in the cupboard.</h2>
+        <div class="use-rows">
+          <div class="use-row">
+            <h3>Family albums</h3>
+            <p>Scan the prints your family kept, repair them, and make copies large enough to frame or share.</p>
+          </div>
+          <div class="use-row">
+            <h3>Photographers and print shops</h3>
+            <p>Enlarge client files for print and repair scanned originals, with batches handled in one go.</p>
+          </div>
+          <div class="use-row">
+            <h3>Archives and genealogists</h3>
+            <p>Make historical and family records readable again. Keep your original scan next to the result.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="trust" class="trust">
+      <div class="wrap">
+        <h2>Your photos, your call.</h2>
+        <div class="two-up">
+          <div>
+            <h3>Rules for use</h3>
+            <ul class="plain-list">
+              <li>Upload only photos you own or have permission to edit.</li>
+              <li>WeFix does not create explicit images of real people.</li>
+              <li>Results are made with AI. Fine detail such as faces and small text can differ from the original, so compare before you download.</li>
+            </ul>
+          </div>
+          <div>
+            <h3>Privacy</h3>
+            <ul class="plain-list">
+              <li>How long photos are kept, and who can see them, will be set out in the privacy policy before launch.</li>
+              <li>Your original file is never replaced. You download the result as a new file.</li>
+            </ul>
+            <p class="placeholder-note"><a href="privacy.html">Read the draft privacy policy</a></p>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -152,7 +262,12 @@
             <div class="price">Talk to us</div>
           </div>
         </div>
-        <p class="placeholder-note">Prices are placeholders until launch.</p>
+        <ul class="plain-list included">
+          <li>Every result can be compared with your original before you pay to download it.</li>
+          <li>Upscaling, restoration and both together use the same credits. Exact amounts will be listed here.</li>
+          <li>Photos that fail to process are not charged.</li>
+        </ul>
+        <p class="placeholder-note">Prices and terms are placeholders until launch.</p>
       </div>
     </section>
 
@@ -167,6 +282,22 @@
           <details>
             <summary>How large can I make a photo?</summary>
             <p>Output size limits will be listed here before launch.</p>
+          </details>
+          <details>
+            <summary>Which file types can I upload?</summary>
+            <p>Supported file types and the maximum file size will be listed here before launch.</p>
+          </details>
+          <details>
+            <summary>How should I scan an old print?</summary>
+            <p>Scan in colour at 600 dpi or higher, even for black and white prints, with the print flat on the glass. If you use a phone, shoot in even light without glare or shadows. The cleaner the scan, the better the result.</p>
+          </details>
+          <details>
+            <summary>Will it change how people look?</summary>
+            <p>WeFix aims to keep faces and details true to the original, but AI results can differ from the source, especially in very small or very damaged areas. Always compare with your original before you download.</p>
+          </details>
+          <details>
+            <summary>Can it fix a torn or missing corner?</summary>
+            <p>It can fill small gaps and torn edges by inferring what was there. The larger the missing area, the less reliable the fill, so treat large repairs as a good starting point.</p>
           </details>
           <details>
             <summary>What happens to my photos after I upload them?</summary>
@@ -191,11 +322,13 @@
 
   <footer class="site-footer">
     <div class="wrap">
-      <p class="legal">© WeFix. Placeholder footer: company details, privacy policy and terms to be added before launch.</p>
+      <p class="legal">© WeFix. Company details to be added before launch.</p>
       <nav aria-label="Footer">
-        <a href="#">Privacy</a>
-        <a href="#">Terms</a>
-        <a href="#">Contact</a>
+        <a href="#what">What it does</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#faq">Questions</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="terms.html">Terms</a>
       </nav>
     </div>
   </footer>
