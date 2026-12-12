@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WeFix: upscale small photos, restore old ones</title>
+  <meta name="claude:search" content="Marketing landing page for WeFix, a photo upscaling and old-photo restoration product. A before/after slider shows a pixelated original resolving into a sharp image, with tabs for Upscale and Restore. Light mist background, ink type, indigo buttons and aqua accents; sections on what it does, how it works, placeholder pricing and questions. Draft concept page with sample illustrations.">
+
+  <meta name="description" content="WeFix enlarges low-resolution photos and repairs scratches, fading and stains in old prints. One upload, one tool.">
+  <meta name="theme-color" content="#f4f6fb">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="#top" aria-label="WeFix home">
+        <svg viewBox="0 0 28 28" aria-hidden="true">
+          <rect x="0" y="0" width="12" height="12" fill="currentColor"/>
+          <rect x="16" y="0" width="12" height="12" fill="currentColor"/>
+          <rect x="0" y="16" width="12" height="12" fill="currentColor"/>
+          <rect x="16" y="16" width="5" height="5" fill="var(--accent)"/>
+          <rect x="23" y="16" width="5" height="5" fill="var(--restored)"/>
+          <rect x="16" y="23" width="5" height="5" fill="var(--restored)"/>
+          <rect x="23" y="23" width="5" height="5" fill="var(--accent)"/>
+        </svg>
+        WeFix
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="#what">What it does</a>
+        <a href="#how">How it works</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#faq">Questions</a>
+        <a class="btn" href="#" data-app-link>Upload a photo</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <div id="top" class="hero">
+      <div class="wrap">
+        <div class="hero-top">
+          <h1>Every pixel, back in place.</h1>
+          <div class="hero-lede">
+            <p>WeFix enlarges low-resolution photos and repairs scratches, fading and stains in old prints. One upload, one tool.</p>
+            <div class="hero-actions">
+              <a class="btn" href="#" data-app-link>Upload a photo</a>
+              <a class="btn quiet" href="#pricing">See pricing</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="demo">
+          <div class="demo-tabs" role="tablist" aria-label="Choose a demo">
+            <button role="tab" id="tab-upscale" aria-selected="true" aria-controls="panel-upscale">Upscale</button>
+            <button role="tab" id="tab-restore" aria-selected="false" aria-controls="panel-restore" tabindex="-1">Restore</button>
+          </div>
+
+          <div role="tabpanel" id="panel-upscale" aria-labelledby="tab-upscale">
+            <div class="compare">
+              <img src="assets/img/scene-sharp.jpg" width="1440" height="960" alt="A lakeside cabin at dusk between pine trees, shown sharp with every window pane and plank visible.">
+              <img class="before pixelated" src="assets/img/scene-tiny.png" width="96" height="64" alt="">
+              <div class="handle"></div>
+              <span class="tag left">Original</span>
+              <span class="tag right">WeFix</span>
+              <input type="range" min="0" max="100" value="50" aria-label="Compare the original with the WeFix result">
+            </div>
+            <p class="demo-note">Sample illustration. The original is 96 pixels wide, shown enlarged. The result is 1440 pixels wide. Drag the handle or use the arrow keys.</p>
+          </div>
+
+          <div role="tabpanel" id="panel-restore" aria-labelledby="tab-restore" hidden>
+            <div class="compare">
+              <img src="assets/img/scene-sharp.jpg" width="1440" height="960" alt="The same lakeside scene restored: clean colour, no scratches, stains or dust.">
+              <img class="before" src="assets/img/scene-damaged.jpg" width="1440" height="960" alt="">
+              <div class="handle"></div>
+              <span class="tag left">Original</span>
+              <span class="tag right">WeFix</span>
+              <input type="range" min="0" max="100" value="50" aria-label="Compare the damaged original with the restored result">
+            </div>
+            <p class="demo-note">Sample illustration. The original is faded, creased, scratched and stained. Drag the handle or use the arrow keys.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <section id="what">
+      <div class="wrap">
+        <h2>Two jobs, one upload.</h2>
+        <div class="two-up">
+          <div>
+            <h3>Upscale</h3>
+            <p>Make a small photo big enough to print or crop. WeFix adds the detail the camera never recorded instead of stretching what is there.</p>
+            <ul class="plain-list">
+              <li>Phone photos and old digital camera files</li>
+              <li>Screenshots and web images you need larger</li>
+              <li>Sharper edges without halos or a plastic look</li>
+            </ul>
+          </div>
+          <div>
+            <h3>Restore</h3>
+            <p>Repair the damage in scanned prints and negatives, and bring back the colour and contrast that time took.</p>
+            <ul class="plain-list">
+              <li>Scratches, creases, dust and stains</li>
+              <li>Faded colour and washed-out contrast</li>
+              <li>Blur and grain in family photos</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="how">
+      <div class="wrap">
+        <h2>Upload, choose, download.</h2>
+        <ol class="steps">
+          <li>
+            <h3>Upload</h3>
+            <p>Drop in a scan or a photo from your phone.</p>
+          </li>
+          <li>
+            <h3>Choose</h3>
+            <p>Pick upscale, restore, or both. When you pick both, damage is repaired first and then the photo is enlarged.</p>
+          </li>
+          <li>
+            <h3>Download</h3>
+            <p>Compare the result with your original, then download the full-resolution file.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="pricing" class="pricing">
+      <div class="wrap">
+        <h2>Pay for what you use.</h2>
+        <div class="price-rows">
+          <div class="price-row">
+            <h3>Preview</h3>
+            <p>See the result at low resolution before you spend anything.</p>
+            <div class="price">Free</div>
+          </div>
+          <div class="price-row">
+            <h3>Credit packs</h3>
+            <p>Buy credits and spend them on upscaling, restoration or both.</p>
+            <div class="price">€ — <small>per photo</small></div>
+          </div>
+          <div class="price-row">
+            <h3>Studios and archives</h3>
+            <p>Large batches for photographers, print shops and family archives, with support for your workflow.</p>
+            <div class="price">Talk to us</div>
+          </div>
+        </div>
+        <p class="placeholder-note">Prices are placeholders until launch.</p>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="wrap">
+        <h2>Questions.</h2>
+        <div class="faq">
+          <details>
+            <summary>Can I upscale and restore in one go?</summary>
+            <p>Yes. Choose both and WeFix repairs the damage first, then enlarges the photo.</p>
+          </details>
+          <details>
+            <summary>How large can I make a photo?</summary>
+            <p>Output size limits will be listed here before launch.</p>
+          </details>
+          <details>
+            <summary>What happens to my photos after I upload them?</summary>
+            <p>How long photos are kept, and who can see them, will be published in the privacy policy before launch.</p>
+          </details>
+          <details>
+            <summary>Whose photos can I upload?</summary>
+            <p>Only photos you own or have permission to edit. WeFix does not create explicit images of real people.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" aria-labelledby="cta-title">
+      <div class="wrap">
+        <h2 id="cta-title">Start with one photo.</h2>
+        <p>Upload it, see the result, and decide from there.</p>
+        <a class="btn" href="#" data-app-link>Upload a photo</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p class="legal">© WeFix. Placeholder footer: company details, privacy policy and terms to be added before launch.</p>
+      <nav aria-label="Footer">
+        <a href="#">Privacy</a>
+        <a href="#">Terms</a>
+        <a href="#">Contact</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="js/main.js"></script>
+</body>
+</html>
