@@ -7,6 +7,7 @@
   <title>Privacy policy (draft) | WeFix</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/styles.css">
+  <style>.legal-page table{border-collapse:collapse;width:100%;font-size:.95rem}.legal-page th,.legal-page td{border:1px solid var(--line,#c9d0de);padding:.5rem .6rem;text-align:left;vertical-align:top}.legal-page td,.legal-page th{color:var(--ink-2)}</style>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -15,23 +16,78 @@
   </div></header>
   <main id="main" class="legal-page"><div class="wrap">
     <h1>Privacy policy</h1>
-    <p class="draft-banner">Draft. This page is a structure to be completed and reviewed before launch. It is not yet in force.</p>
-    <h2>Who we are</h2>
-    <p>Company name, address and contact details to be added.</p>
-    <h2>What we collect</h2>
-    <p>The photos you upload and the results we produce from them. Account and payment details if you create an account or buy credits. Basic technical data needed to run the service. Exact list to be confirmed.</p>
-    <h2>Waitlist</h2>
-    <p>If you join the waitlist we store your email address to tell you about the launch and to give you your free upscales. Retention and how to unsubscribe to be completed.</p>
-    <h2>How long we keep photos</h2>
-    <p>Retention period to be decided and stated here. Photos should be deleted after that period, and you should be able to delete them sooner.</p>
-    <h2>Who can see your photos</h2>
-    <p>To be stated here, including any service providers that process photos on our behalf.</p>
-    <h2>Your rights</h2>
-    <p>Access, correction, deletion and the other rights that apply to you under data protection law, and how to use them. To be completed.</p>
+    <p class="draft-banner">Draft for lawyer review. It is not yet in force. Fill every {{PLACEHOLDER}} and remove this box before launch.</p>
+    <p>WeFix, run by {{OPERATOR_NAME}} · Version {{LEGAL_VERSION}} · Last updated {{LEGAL_DATE}}</p>
+
+<p>This policy explains what personal data WeFix handles, why, who sees it and what your rights are. The controller is {{OPERATOR_NAME}}, {{OPERATOR_ADDRESS}} ("<b>we</b>"). Privacy contact: {{PRIVACY_EMAIL}}{{DPO_NOTE}}.</p>
+
+<h2>1. What we collect and why</h2>
+<table>
+<tr><th>Data</th><th>Why we use it</th><th>Legal basis (GDPR)</th></tr>
+<tr><td><b>Email address</b> and a random account number</td><td>Create and run your account; sign you in; send the sign-in link and service messages</td><td>Contract (Art. 6(1)(b))</td></tr>
+<tr><td><b>Sign-in provider data</b>: if you use Google, Microsoft, Apple, GitHub, LinkedIn, Discord or Facebook we receive an identifier from the provider and the email address it says is verified. We do <b>not</b> store your profile name, picture, contacts, or the provider's access token.</td><td>Sign you in and link the provider to your account</td><td>Contract</td></tr>
+<tr><td><b>Photos you upload</b>, small preview copies, and <b>results</b>. Camera and location data (EXIF/GPS) is removed when you upload.</td><td>Provide the service you asked for: upscale, restore, colourise, show and download your results</td><td>Contract</td></tr>
+<tr><td><b>Orders and credits</b>: what you ordered, settings, credits granted, spent and refunded, time</td><td>Run the service, prevent double spending, give refunds, support</td><td>Contract; legitimate interests (Art. 6(1)(f))</td></tr>
+<tr><td><b>Your agreements</b>: the exact wording you accepted when you uploaded, with date and IP address</td><td>Keep proof of what you agreed to, and of the consent you confirmed for people in your photos</td><td>Legitimate interests (defending legal claims); legal obligations</td></tr>
+<tr><td><b>Technical data</b>: IP address, browser/device type, session and sign-in records, security log of actions</td><td>Keep the service secure, stop abuse and fraud, rate-limit, fix faults</td><td>Legitimate interests</td></tr>
+<tr><td><b>Reports</b>: what a reporter tells us (name, email, links, reason)</td><td>Handle takedown and abuse reports</td><td>Legal obligations; legitimate interests</td></tr>
+<tr><td><b>Waitlist email</b> (if you joined)</td><td>Tell you when WeFix opens and give your early-bird credits</td><td>Consent (Art. 6(1)(a)); you can withdraw it at any time</td></tr>
+<tr><td><b>Payment data</b> (once payments open): handled by our payment provider; we receive confirmation, amount and a reference, not your full card number</td><td>Take payment, issue invoices, meet tax law</td><td>Contract; legal obligations</td></tr>
+<tr><td><b>Messages to support</b></td><td>Answer you</td><td>Contract; legitimate interests</td></tr>
+</table>
+<p>We <b>do not</b> use face recognition, we do not build face or biometric profiles, we do not identify the people in your photos, we do not make decisions about you by automated means that have legal or similarly significant effect, and we do not sell personal data or use your photos to advertise. A photo may of course show faces, and may reveal things like health, religion or ethnicity. We do not look for or use that information; we process the photo only to produce the result you asked for.</p>
+
+<h2>2. People in your photos</h2>
+<p>If you upload a photo of someone else, they have data protection rights too. You promise (Terms, section 4) that you have their agreement, or are entitled to upload the photo. For private, personal use, you are responsible for that. <b>If you use WeFix for business or professional purposes, you are the controller of the personal data in your photos and we act as your processor.</b> We will sign a data processing agreement on request ({{PRIVACY_EMAIL}}). If you are a person shown in someone else's photo and want it removed, use <a href="{{APP_URL}}/takedown">{{APP_URL}}/takedown</a>.</p>
+
+<p><b>Waitlist.</b> If you join the waitlist on wefix.pics we store your email address and the time and IP address of the sign-up, to tell you when WeFix opens and to give your early-bird credits. You can ask us to remove it at any time. This website itself sets no cookies and uses no analytics.</p>
+
+<h2>3. Who receives data</h2>
+<p>We use these service providers, who process data only on our instructions and under contract:</p>
+<table>
+<tr><th>Provider</th><th>For</th><th>Where</th></tr>
+<tr><td>{{HOSTING_PROVIDER}}</td><td>Servers that run WeFix, store the database and (today) your files</td><td>{{HOSTING_REGION}}</td></tr>
+<tr><td>Nebius</td><td>GPU computers that run the AI on your photos. Photos are copied to a GPU server for the job through short-lived, signed links and are not kept there after the job.</td><td>{{NEBIUS_REGION}}</td></tr>
+<tr><td>UpCloud</td><td>GPU computers and storage (private; not public)</td><td>{{UPCLOUD_REGION}}</td></tr>
+<tr><td>{{EMAIL_PROVIDER}}</td><td>Sends sign-in and service emails</td><td>{{EMAIL_REGION}}</td></tr>
+<tr><td>{{PAYMENT_PROVIDER}}</td><td>Payments (when they open)</td><td>{{PAYMENT_REGION}}</td></tr>
+<tr><td>{{SUPPORT_PROVIDER}}</td><td>Help desk, if you contact support</td><td>{{SUPPORT_REGION}}</td></tr>
+<tr><td>Google, Microsoft, Apple, GitHub, LinkedIn, Discord, Facebook (Meta)</td><td>Only if <b>you</b> choose to sign in with them. They act as independent controllers under their own privacy policies.</td><td>See their policies</td></tr>
+</table>
+<p>We may also disclose data to authorities or courts where the law requires, or to protect people from harm (for example, we report child sexual abuse material to the competent authorities), and to professional advisers under confidentiality. If the business is sold, data may pass to the buyer under this policy.</p>
+<p><b>Transfers outside the EU/EEA/UK.</b> If a provider processes data outside the EU/EEA/UK we rely on an adequacy decision or on the EU Standard Contractual Clauses, with additional safeguards where needed. Ask {{PRIVACY_EMAIL}} for a copy.</p>
+
+<h2>4. How long we keep it</h2>
+<ul>
+<li><b>Photos, previews and results:</b> until you delete them, or your account. You can delete one photo, all WeFix photos and results, or your whole account in the app (Account). Deleting removes them from our storage at once; copies in routine backups are overwritten within <b>14 days</b>.</li>
+<li><b>GPU servers:</b> working copies are removed when the job ends; servers are temporary and are wiped when shut down.</li>
+<li><b>Download links:</b> expire after at most 1 hour.</li>
+<li><b>Sign-in links</b> work once for 15 minutes; <b>sessions</b> last up to 30 days; <b>provider sign-in attempts</b> expire after 10 minutes.</li>
+<li><b>Account, email, credits and agreements:</b> while your account exists. When you delete the account, they are deleted too, except what we must keep by law (for example invoices and accounting records, for the period the law requires, normally {{TAX_RETENTION}}).</li>
+<li><b>Security log</b> (identified only by random account numbers): {{AUDIT_RETENTION}}.</li>
+<li><b>Reports:</b> {{REPORT_RETENTION}}, longer if needed for a legal claim or a legal duty.</li>
+<li><b>Waitlist email:</b> until WeFix opens and you sign in, or until you ask us to remove it.</li>
+</ul>
+
+<h2>5. Your rights</h2>
+<p>You can ask to see your data, correct it, delete it, restrict or object to how we use it, and receive it in a portable form, and you can withdraw consent at any time. Most of this you can do yourself in the app (download or delete your photos, delete your account). For the rest write to {{PRIVACY_EMAIL}}; we answer within one month. You may also complain to your data protection authority ({{SUPERVISORY_AUTHORITY}}). Where we rely on legitimate interests you may object, and we will stop unless we have compelling reasons or need the data for a legal claim.</p>
+
+<h2>6. Cookies</h2>
+<p>WeFix uses only cookies that are strictly necessary, so we do not show a cookie banner: <code>mai_session</code> (keeps you signed in, up to 30 days), <code>mai_oauth</code> (protects a Google/Microsoft/Apple/… sign-in while it happens, 10 minutes) and, during private testing, <code>mai_wefix</code> (testing access). We do not use advertising or analytics cookies or trackers. {{ANALYTICS_NOTE}} If a provider such as Google or Microsoft sets its own cookies on its own sign-in page, that is covered by its policy.</p>
+
+<h2>7. Security</h2>
+<p>Passwords are not used. Sign-in links and session tokens are stored only as one-way hashes. Files are private, never public, and are reached only through short-lived signed links. Connections are encrypted (HTTPS). Staff access is limited and protected with a second factor. No system is perfectly secure; if a breach puts you at risk we will tell you and the authority as the law requires.</p>
+
+<h2>8. Children</h2>
+<p>WeFix is for people aged 18 and over. We do not knowingly create accounts for children. A photo of a child may be uploaded only by their parent or legal guardian, or with their permission. If you think a child has an account, tell us and we will delete it.</p>
+
+<h2>9. Changes</h2>
+<p>We will post changes here and tell you in the app or by email if they matter to you.</p>
+
   </div></main>
   <footer class="site-footer"><div class="wrap">
     <p class="legal">© WeFix. Company details to be added before launch.</p>
-    <nav aria-label="Footer"><a href="./">Home</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a></nav>
+    <nav aria-label="Footer"><a href="./">Home</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="acceptable-use.html">Acceptable use</a></nav>
   </div></footer>
 </body>
 </html>
