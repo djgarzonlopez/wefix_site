@@ -1,11 +1,11 @@
 // WeFix site behaviour. No dependencies.
 
 // Where "Upload a photo" should go once the app exists. Leave empty to keep links inert.
-const APP_URL = "";
+const APP_URL = "https://djgl.lol/wefix";
 
 // Waitlist endpoint: a URL that accepts a POST with form fields (email, consent) and returns 2xx.
 // While empty, the section is shown but the form is disabled ("Opening soon").
-const WAITLIST_URL = "";
+const WAITLIST_URL = "https://djgl.lol/wefix/api/waitlist";
 
 // ?theme=warm switches to palette B (navy / peach / sand) for comparing.
 (function theme() {
