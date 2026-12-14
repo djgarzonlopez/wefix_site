@@ -1,0 +1,13 @@
+FROM node:22-bookworm-slim
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+COPY server ./server
+COPY assets ./assets
+COPY css ./css
+COPY js ./js
+COPY index.html privacy.html terms.html acceptable-use.html 404.html robots.txt sitemap.xml ./
+ENV NODE_ENV=production PORT=3000
+USER node
+EXPOSE 3000
+CMD ["node","server/index.mjs"]
