@@ -28,5 +28,9 @@ jobs:
         with:
           name: dependency-lock
           path: package-lock.json
+      - name: Emit public dependency lock for API review
+        if: always()
+        run: |
+          node -e 'const fs=require("fs"),c=require("crypto"),b=fs.readFileSync("package-lock.json"),s=b.toString("base64"); console.log("LOCKSHA:"+c.createHash("sha256").update(b).digest("hex")); for(let i=0;i<s.length;i+=1500) console.log("LOCKPART:"+i+":"+s.slice(i,i+1500));'
       - name: Require reviewed committed lock before release
         run: git ls-files --error-unmatch package-lock.json
