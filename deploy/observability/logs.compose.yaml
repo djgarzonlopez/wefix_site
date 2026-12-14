@@ -1,0 +1,40 @@
+# Separate opt-in logs collector; no Docker socket or host/runtime env mount.
+name: wefix-logs
+services:
+  logs:
+    profiles: [logs]
+    image: python:3.12-slim
+    restart: "on-failure:3"
+    init: true
+    user: "10001:10001"
+    entrypoint: ["python3", "-B", "/collector/log_collector.py"]
+    environment:
+      MAI_LOGS_TOKEN: ${MAI_LOGS_TOKEN:-}
+      MAI_LOGS_HOST: ${MAI_LOGS_HOST:-}
+      MAI_LOGS_ENVIRONMENT: ${MAI_LOGS_ENVIRONMENT:-}
+      MAI_LOKI_URL: ${MAI_LOKI_URL:-}
+      MAI_GRAFANA_LOGS_USER: ${MAI_GRAFANA_LOGS_USER:-}
+      MAI_GRAFANA_LOGS_TOKEN: ${MAI_GRAFANA_LOGS_TOKEN:-}
+    labels:
+      com.wefix.collector.revision: "${MAI_COLLECTOR_REVISION:-manual}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    cpus: 0.25
+    mem_limit: 128m
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - ./log_collector.py:/collector/log_collector.py:ro
+      - ./loki_sender.py:/collector/loki_sender.py:ro
+      - ./log_validation.py:/collector/log_validation.py:ro
+    networks: [telemetry, egress]
+networks:
+  telemetry:
+    external: true
+    name: wefix-website_telemetry
+  egress: {}

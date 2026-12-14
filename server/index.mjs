@@ -12,21 +12,21 @@ import {SupportClient,topics,admitted} from "./support.mjs";
 import {Unavailable,NotFound,validId,slugOK} from "./provider.mjs";
 import {engine,engineMedia,engineConfigured,operations} from "./engine.mjs";
 import {esc,page,helpNav,signIn,contactNote} from "./ui.mjs";
+import {Telemetry,authorized,logsConfigured} from "./telemetry.mjs";
 const root=fileURLToPath(new URL("../",import.meta.url));
 const app=express();app.disable("x-powered-by");
 app.set("trust proxy",false);
 const authHandler=toNodeHandler(auth);
-const stats=new Map();
+const telemetry=new Telemetry();
 const routeGroup=p=>p.startsWith("/api/auth/")?"auth":p.startsWith("/help/conversations")?"support":p.startsWith("/help")?"help":(p.startsWith("/api/wefix/")||p.startsWith("/api/wefix-media/"))?"processing":p.startsWith("/api/waitlist")?"waitlist":p.startsWith("/app")?"app":"website";
 app.use((req,res,next)=>{
   const started=performance.now(),group=routeGroup(req.path);
   res.set({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Permissions-Policy":"camera=(), microphone=(), geolocation=()",
     "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"});
   res.on("finish",()=>{
-    if(req.path==="/metrics"||req.path==="/healthz"||req.path==="/readyz")return;
-    const key=group+":"+Math.floor(res.statusCode/100)+"xx";
-    stats.set(key,(stats.get(key)||0)+1);
-    console.log(JSON.stringify({timestamp:new Date().toISOString(),level:res.statusCode>=500?"error":"info",service:"wefix-website",product:"wefix",event:"http_request",route_group:group,method:["GET","POST","DELETE","HEAD"].includes(req.method)?req.method:"OTHER",status:res.statusCode,duration_ms:Math.round(performance.now()-started)}));
+    if(req.path==="/metrics"||req.path.startsWith("/metrics/")||req.path==="/healthz"||req.path==="/readyz")return;
+    const line=telemetry.observe(group,res.statusCode,performance.now()-started,logsConfigured());
+    if(line)console.log(line);
   });
   next();
 });
@@ -159,10 +159,14 @@ app.get("/readyz",async(_req,res)=>{
 });
 app.get("/metrics",(req,res)=>{
   noStore(res);
-  const token=process.env.MAI_METRICS_TOKEN;
-  if(!token||token.length<48||!safeEqual(req.get("authorization"),"Bearer "+token))return res.sendStatus(404);
-  const lines=["# TYPE wefix_website_http_requests_total counter",...Array.from(stats,([k,v])=>{const [route,status]=k.split(":");return 'wefix_website_http_requests_total{route_group="'+route+'",status_class="'+status+'"} '+v;})];
-  res.type("text/plain").send(lines.join("\n")+"\n");
+  if(!authorized(req,"MAI_METRICS_TOKEN")||req.url.includes("?"))return res.sendStatus(404);
+  res.type("text/plain").send(telemetry.exposition());
+});
+app.post("/metrics/events",(req,res)=>{
+  noStore(res);
+  if(!authorized(req,"MAI_LOGS_TOKEN")||req.url.includes("?")||req.headers["transfer-encoding"]||
+     ![undefined,"0"].includes(req.headers["content-length"]))return res.sendStatus(404);
+  res.type("application/json").send(telemetry.drain());
 });
 for(const p of ["/assets","/css","/js"]) app.use(p,express.static(path.join(root,p.slice(1)),{dotfiles:"deny",index:false,redirect:false}));
 for(const file of ["index.html","privacy.html","terms.html","acceptable-use.html","robots.txt","sitemap.xml","404.html"])app.get(file==="index.html"?"/":"/"+file,(_req,res)=>res.sendFile(path.join(root,file)));

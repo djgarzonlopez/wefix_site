@@ -37,6 +37,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm test
+      - run: python3 -m unittest discover -s tests -p test_log_validation.py
+      - run: sh -n deploy/observability/activate.sh
       - run: npm audit --omit=dev --audit-level=high
       - run: npm run migrate:auth
       - name: Runtime and Google OAuth initiation smoke

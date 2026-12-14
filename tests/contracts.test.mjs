@@ -46,3 +46,12 @@ test("media requires exact scoped identifier, type and length",async()=>{
   await assert.rejects(engineMedia(u,"result",id,"full",settings,async()=>new Response("bad",{headers:{"content-type":"text/html","content-length":"3"}})));
   await assert.rejects(engineMedia(u,"../admin",id,"full",settings,fake));
 });
+
+test("website telemetry keeps bounded labels and private drain records",async()=>{
+  const {Telemetry}=await import("../server/telemetry.mjs");
+  let time=1000000;const t=new Telemetry(()=>time);
+  t.observe("help",200,50,true);t.observe("/private/email@example.invalid",200,10,true);
+  assert.match(t.exposition(),/wefix_website_http_requests_total\{route_group="help",status_class="2xx"\} 1/);
+  const batch=t.drain();assert(!batch.includes("email@example.invalid"));assert.equal(JSON.parse(batch).length,1);assert.equal(JSON.parse(t.drain()).length,0);
+  t.observe("auth",403,20,true);time+=60001;assert.equal(JSON.parse(t.drain()).length,0);
+});

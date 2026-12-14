@@ -8,7 +8,7 @@ The static proof of concept is being replaced by a standalone server-rendered we
 - Public native Help Centre, Chatwoot portal wefix. My Tickets is part of /help, uses account 5 / API inbox 9, verified user identity and server-side credentials only.
 - GPU processing stays in mAIstudio; website adapter sends a signed, fixed-operation request to the separate processing API. No browser access to the shared control plane. The companion API is in mAIstudio PR #36. Accept that release and private media delivery before enabling processing.
 - Initial scope is upscaling only. No restoration, colourisation or paid purchase claims added.
-- Bounded technical request metrics and structured stdout logs; no URL query, email, photo, token or ticket text in application logs.
+- Bounded technical request metrics and private structured log drain with isolated KAN-83-style collectors; no URL query, email, photo, token or ticket text in application logs.
 
 ## Run locally
 Use Node 22+, a dedicated PostgreSQL database and test OAuth credentials. Export settings from deploy/website/website.env.example with a localhost origin and matching Google callback. Never source production credentials on a developer machine.
