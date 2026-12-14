@@ -3,19 +3,21 @@ import {toNodeHandler} from "better-auth/node";
 import {createHmac,timingSafeEqual,randomUUID} from "node:crypto";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
+import {Readable} from "node:stream";
+import {pipeline} from "node:stream/promises";
 import {auth,pool,identity} from "./auth.mjs";
 import {origin,required} from "./config.mjs";
 import {getHelp,markdown} from "./help.mjs";
 import {SupportClient,topics,admitted} from "./support.mjs";
 import {Unavailable,NotFound,validId,slugOK} from "./provider.mjs";
-import {engine,engineConfigured,operations} from "./engine.mjs";
+import {engine,engineMedia,engineConfigured,operations} from "./engine.mjs";
 import {esc,page,helpNav,signIn,contactNote} from "./ui.mjs";
 const root=fileURLToPath(new URL("../",import.meta.url));
 const app=express();app.disable("x-powered-by");
 app.set("trust proxy",false);
 const authHandler=toNodeHandler(auth);
 const stats=new Map();
-const routeGroup=p=>p.startsWith("/api/auth/")?"auth":p.startsWith("/help/conversations")?"support":p.startsWith("/help")?"help":p.startsWith("/api/wefix/")?"processing":p.startsWith("/api/waitlist")?"waitlist":p.startsWith("/app")?"app":"website";
+const routeGroup=p=>p.startsWith("/api/auth/")?"auth":p.startsWith("/help/conversations")?"support":p.startsWith("/help")?"help":(p.startsWith("/api/wefix/")||p.startsWith("/api/wefix-media/"))?"processing":p.startsWith("/api/waitlist")?"waitlist":p.startsWith("/app")?"app":"website";
 app.use((req,res,next)=>{
   const started=performance.now(),group=routeGroup(req.path);
   res.set({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Permissions-Policy":"camera=(), microphone=(), geolocation=()",
@@ -30,7 +32,7 @@ app.use((req,res,next)=>{
 });
 function noStore(res){res.set({"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"});}
 const sameOrigin=(req,res,next)=>req.get("origin")===origin?next():res.status(403).send("Origin not allowed");
-const authRoutes=new Map([["/api/auth/sign-in/social","POST"],["/api/auth/callback/google","GET"],["/api/auth/get-session","GET"],["/api/auth/sign-out","POST"],["/api/auth/error","GET"]]);
+const authRoutes=new Map([["/api/auth/sign-in/social","POST"],["/api/auth/callback/google","GET"],["/api/auth/sign-out","POST"],["/api/auth/error","GET"]]);
 app.all("/api/auth/*splat",(req,res,next)=>{
   noStore(res);
   if(authRoutes.get(req.path)!==req.method)return res.sendStatus(404);
@@ -38,7 +40,7 @@ app.all("/api/auth/*splat",(req,res,next)=>{
   return authHandler(req,res);
 });
 app.use(express.urlencoded({extended:false,limit:"64kb",parameterLimit:16}));
-app.use(express.json({limit:"36mb"}));
+// JSON is parsed only on the explicit API route, after session and origin checks.
 async function user(req,res,next) {
   noStore(res);
   const u=await identity(req);
@@ -49,12 +51,14 @@ async function user(req,res,next) {
   req.user=u;next();
 }
 const csrf=u=>createHmac("sha256",required("BETTER_AUTH_SECRET")).update("wefix-support-csrf-v1:"+u.sessionId).digest("hex");
-const safeEqual=(a,b)=>typeof a==="string"&&a.length===b.length&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
+const safeEqual=(a,b)=>typeof a==="string"&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 function verifyForm(req,res,next){if(req.get("origin")!==origin||!safeEqual(req.body?.csrf,csrf(req.user)))return res.sendStatus(403);next();}
 const nonce=()=>randomUUID();
 const field=(v,min,max)=>typeof v==="string"&&v.trim().length>=min&&v.trim().length<=max&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(v)?v.trim():null;
 // Bounded in-process support mutation guard. Database-backed limits/receipts are a launch gate for multi-replica deployment.
 const limits=new Map(),receipts=new Map(),busy=new Set();
+const readLimits=new Map();let supportReads=0;
+async function readSupport(req,fn){const now=Date.now();for(const [k,v] of readLimits)if(v.until<now)readLimits.delete(k);const id=req.user.id;const state=readLimits.get(id)||{count:0,until:now+600000};if(state.count>=60||readLimits.size>=2048||supportReads>=4)throw Object.assign(new Error(),{status:429});state.count++;readLimits.set(id,state);supportReads++;try{return await fn();}finally{supportReads--;}}
 async function mutate(req,kind,fn) {
   const now=Date.now(),id=req.user.id,n=req.body.nonce;
   if(typeof n!=="string"||!/^[a-f0-9-]{36}$/.test(n))throw Object.assign(new Error(),{status:400});
@@ -90,7 +94,7 @@ app.get("/help/articles/:slug",async(req,res)=>{
   res.send(page(a.title,helpNav()+'<p><a href="/help/categories/'+esc(a.category)+'">Back to category</a></p><article class="article"><h1>'+esc(a.title)+'</h1>'+markdown(a.content)+'</article>'+contactNote()));
 });
 app.get("/help/conversations",user,async(req,res)=>{
-  const records=await new SupportClient().list(req.user);
+  const records=await readSupport(req,()=>new SupportClient().list(req.user));
   res.send(ticketPage("My Tickets",'<h1>My Tickets</h1><p>View your conversations with WeFix Support.</p><p><a class="btn" href="/help/conversations/new">New ticket</a></p>'+(records.map(r=>'<article class="app-panel"><h2><a href="/help/conversations/'+r.id+'">'+esc(r.subject)+'</a></h2><p>'+esc(r.status)+'</p><p>'+esc(r.preview)+'</p></article>').join("")||"<p>You have no support tickets yet.</p>")));
 });
 app.get("/help/conversations/new",user,(req,res)=>{
@@ -106,7 +110,7 @@ app.post("/help/conversations/new",user,verifyForm,async(req,res)=>{
 function ticketId(req){const raw=req.params.id;if(!/^\d{1,10}$/.test(raw)||!validId(Number(raw)))throw new NotFound();return Number(raw);}
 app.get("/help/conversations/:id",user,async(req,res)=>{
   const id=ticketId(req),before=req.query.before===undefined?undefined:Number(req.query.before);
-  const r=await new SupportClient().thread(req.user,id,before);
+  const r=await readSupport(req,()=>new SupportClient().thread(req.user,id,before));
   const body='<p><a href="/help/conversations">Back to My Tickets</a></p><h1>'+esc(r.subject)+'</h1><p>'+esc(r.status)+'</p>'+(r.older?'<p><a href="?before='+r.older+'">Older messages</a></p>':'')+(before?'<p><a href="/help/conversations/'+id+'">Latest messages</a></p>':'')+r.messages.map(m=>'<article class="app-panel"><strong>'+(m.author==="customer"?"You":"WeFix Support")+'</strong><p class="message">'+esc(m.content)+'</p></article>').join("")+
     (r.resolved?"":supportForm("/help/conversations/"+id+"/reply",req.user,'<label for="message">Reply</label><textarea id="message" name="message" required maxlength="4000" rows="5"></textarea><button class="btn">Send reply</button>'))+
     supportForm("/help/conversations/"+id+"/status",req.user,'<input type="hidden" name="status" value="'+(r.resolved?"open":"resolved")+'"><button class="btn quiet">'+(r.resolved?"Reopen ticket":"Resolve ticket")+'</button>');
@@ -127,11 +131,14 @@ app.get("/sign-in",async(req,res)=>{
 });
 app.get("/app",user,(req,res)=>{
   const body='<h1>Fix a photo</h1><p>Signed in as '+esc(req.user.email)+' · <button class="link-button" data-signout>Sign out</button></p><p><a href="/help">Help Centre</a></p>'+
-    (engineConfigured()?'<div id="processor"><p id="app-status" role="status">Loading your account…</p><p>Credits: <strong id="balance">—</strong></p><form id="upload-form" class="app-panel stack"><label for="photo">Choose a photo (JPEG, PNG or WebP, up to 25 MB)</label><input type="file" id="photo" accept="image/jpeg,image/png,image/webp" required><label><input type="checkbox" id="consent" required> I own or have permission to edit this photo and consent to processing it under the <a href="/privacy.html">privacy policy</a>.</label><button class="btn" type="submit">Upload</button></form><section class="app-panel"><h2>Choose output size</h2><form id="order-form" class="stack"><label for="original">Your photo</label><select id="original" required></select><label for="target">Size</label><select id="target"><option value="2x">2×</option><option value="4x">4×</option><option value="4k">4K</option></select><p id="cost"></p><button class="btn">Fix this photo</button></form></section><h2>Recent jobs</h2><div id="jobs"></div><h2>My photos</h2><div id="results"></div><h2>Credit history</h2><div id="credit-history"></div><p>To request account deletion, <a href="/help/conversations/new">contact support</a>.</p></div><script src="/js/app.js" defer></script>':'<section class="app-panel"><h2>Photo processing is not available yet</h2><p>Your account is ready. Processing will become available when the production service is connected.</p></section>');
+    (engineConfigured()?'<div id="processor"><p id="app-status" role="status">Loading your account…</p><p>Credits: <strong id="balance">—</strong></p><form id="upload-form" class="app-panel stack"><label for="photo">Choose a photo (JPEG, PNG or WebP, up to 25 MB)</label><input type="file" id="photo" accept="image/jpeg,image/png,image/webp" required><label><input type="checkbox" id="consent" required> I own or have permission to edit this photo and consent to processing it under the <a href="/privacy.html">privacy policy</a>.</label><button class="btn" type="submit">Upload</button></form><section class="app-panel"><h2>Choose output size</h2><form id="order-form" class="stack"><label for="original">Your photo</label><select id="original" required></select><label for="target">Size</label><select id="target"><option value="2x">2×</option><option value="4x">4×</option><option value="4k">4K</option></select><p id="cost"></p><button class="btn">Fix this photo</button></form></section><h2>Recent jobs</h2><div id="jobs"></div><h2>Your originals</h2><div id="originals"></div><h2>My photos</h2><div id="results"></div><p><button id="delete-all" class="btn quiet" type="button">Delete all WeFix photos</button></p><h2>Credit history</h2><div id="credit-history"></div><p>To request account deletion, <a href="/help/conversations/new">contact support</a>.</p></div><script src="/js/app.js" defer></script>':'<section class="app-panel"><h2>Photo processing is not available yet</h2><p>Your account is ready. Processing will become available when the production service is connected.</p></section>');
   res.send(page("Fix a photo",body,{privatePage:true}));
 });
-const engineOps=new Set([...operations].filter(x=>!["waitlist","account-deletion-request"].includes(x)));
-app.post("/api/wefix/:operation",sameOrigin,user,async(req,res)=>{
+const engineOps=new Set([...operations].filter(x=>!["waitlist","media","health"].includes(x)));
+const uploadUsers=new Set();
+function apiBody(req,res,next){if(!engineOps.has(req.params.operation))return res.sendStatus(404);if(req.params.operation!=="upload")return express.json({limit:"16kb"})(req,res,next);const id=req.user.id;if(uploadUsers.has(id)||uploadUsers.size>=2)return res.sendStatus(429);uploadUsers.add(id);const release=()=>uploadUsers.delete(id);res.once("finish",release);res.once("close",release);return express.json({limit:"36mb"})(req,res,next);}
+app.get("/api/wefix-media/:kind/:id/:variant",user,async(req,res)=>{const media=await engineMedia(req.user,req.params.kind,req.params.id,req.params.variant);res.set({"Content-Type":media.type,"Content-Length":String(media.length),"Cache-Control":"private, no-store","Cross-Origin-Resource-Policy":"same-origin"});try{await pipeline(Readable.fromWeb(media.body),res);}catch{res.destroy();}});
+app.post("/api/wefix/:operation",sameOrigin,user,apiBody,async(req,res)=>{
   if(!engineOps.has(req.params.operation))return res.sendStatus(404);
   if(!req.is("application/json")||!req.body||typeof req.body!=="object"||Array.isArray(req.body))return res.sendStatus(400);
   res.json(await engine(req.params.operation,req.user,req.body));
@@ -146,8 +153,9 @@ app.get("/healthz",(_req,res)=>res.json({status:"ok",serviceName:"wefix-website"
 app.get("/readyz",async(_req,res)=>{
   noStore(res);try{await pool.query('SELECT 1 FROM "user" LIMIT 1');await pool.query('SELECT 1 FROM "session" LIMIT 1');}
   catch{return res.status(503).json({status:"unavailable"});}
-  const processing=engineConfigured(),tickets=admitted();
-  res.status(processing&&tickets?200:503).json({status:processing&&tickets?"ok":"incomplete",serviceName:"wefix-website",processing:processing?"configured":"incomplete",tickets:tickets?"configured":"incomplete"});
+  let processing=false;try{const health=await engine("health",null);processing=health.status==="ok"&&health.open===true;}catch{}
+  const tickets=admitted();
+  res.status(processing&&tickets?200:503).json({status:processing&&tickets?"ok":"incomplete",serviceName:"wefix-website",processing:processing?"ready":"incomplete",tickets:tickets?"configured":"incomplete"});
 });
 app.get("/metrics",(req,res)=>{
   noStore(res);
@@ -161,7 +169,7 @@ for(const file of ["index.html","privacy.html","terms.html","acceptable-use.html
 app.use((req,res)=>res.status(404).send(page("Not found",'<h1>Page not found</h1><p><a href="/">Return home</a></p>')));
 app.use((err,req,res,next)=>{
   if(res.headersSent)return next(err);
-  const status=err instanceof NotFound?404:err.status===413?413:[400,403,404,409,429].includes(err.status)?err.status:503;
+  const status=err instanceof NotFound?404:err.status===413?413:[400,402,403,404,409,429].includes(err.status)?err.status:503;
   noStore(res);
   if(req.path.startsWith("/api/"))return res.status(status).json({error:status===404?"Not found":status===429?"Please try again later":"Unable to complete the request"});
   res.status(status).send(page(status===404?"Not found":"Temporarily unavailable",'<h1>'+(status===404?"Page not found":status===429?"Please try again later":"We could not complete that request")+'</h1><p><a href="/help">Return to Help Centre</a> or email <a href="mailto:support@wefix.pics">support@wefix.pics</a>.</p>',{privatePage:req.path.startsWith("/help/conversations")}));

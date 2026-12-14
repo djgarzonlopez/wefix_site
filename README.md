@@ -6,7 +6,7 @@ The static proof of concept is being replaced by a standalone server-rendered we
 - Google social sign-in using Better Auth; standard callback https://wefix.pics/api/auth/callback/google. No browser secrets or old POC OAuth links.
 - Dedicated PostgreSQL authentication database; Better Auth is the website's session authority.
 - Public native Help Centre, Chatwoot portal wefix. My Tickets is part of /help, uses account 5 / API inbox 9, verified user identity and server-side credentials only.
-- GPU processing stays in mAIstudio; website adapter sends a signed, fixed-operation request to the separate processing API. No browser access to the shared control plane. The companion API and media delivery contract must be implemented and accepted before enabling processing.
+- GPU processing stays in mAIstudio; website adapter sends a signed, fixed-operation request to the separate processing API. No browser access to the shared control plane. The companion API is in mAIstudio PR #36. Accept that release and private media delivery before enabling processing.
 - Initial scope is upscaling only. No restoration, colourisation or paid purchase claims added.
 - Bounded technical request metrics and structured stdout logs; no URL query, email, photo, token or ticket text in application logs.
 
@@ -15,6 +15,6 @@ Use Node 22+, a dedicated PostgreSQL database and test OAuth credentials. Export
 Run npm install, npm run migrate:auth, npm run check, npm test and npm start.
 
 ## Release gate
-This is a candidate, not an approved production deployment. Commit the reviewed generated package-lock.json and pass frozen-install CI before building the image. Verify Google OAuth, migrations, sign-out, private session behaviour, Chatwoot credential admission and two-user isolation, complete processing and same-origin media delivery, account erasure/retention, final legal notices and actual billing/credit handling. A website API proxy must never expose admin, worker, arbitrary URL or raw media endpoints.
+This is a candidate, not an approved production deployment. The reviewed generated package-lock.json is committed; require frozen-install CI before building the image. Verify Google OAuth, migrations, sign-out, private session behaviour, Chatwoot credential admission and two-user isolation, complete processing and same-origin media delivery, account erasure/retention, final legal notices and actual billing/credit handling. A website API proxy must never expose admin, worker, arbitrary URL or raw media endpoints.
 
 On the website VPS only, create deploy/website/website.env (root:root 0600) from the example. DATABASE_URL uses the dedicated wefix database and a URL-encoded POSTGRES_PASSWORD. Use the existing reverse proxy after review; Caddyfile.example is a candidate, not a command to overwrite shared config. The Compose migration is explicit and must complete before start. DNS must move from GitHub Pages only after staging acceptance. Back up the authentication database; do not share the control DB or its session secrets.

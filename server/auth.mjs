@@ -27,6 +27,7 @@ export const auth = betterAuth({
     defaultCookieAttributes: {httpOnly: true, secure: isProduction, sameSite: "lax", path: "/"},
     database: {generateId: () => randomUUID()}},
   telemetry: {enabled: false},
+  logger: {disabled: true},
   onAPIError: {errorURL: "/sign-in?error=1"},
 });
 export async function identity(req) {

@@ -36,3 +36,13 @@ test("engine adapter never accepts arbitrary operation or browser identity",asyn
   assert.match(captured.init.headers["x-wefix-signature"],/^[a-f0-9]{64}$/);
   await assert.rejects(engine("../admin",u,{},settings,()=>{throw Error("must not call");}));
 });
+
+test("media requires exact scoped identifier, type and length",async()=>{
+  const {engineMedia}=await import("../server/engine.mjs");
+  const settings={MAI_WEFIX_CONTROL_URL:"https://control.example.invalid",MAI_WEFIX_SERVICE_SECRET:"x".repeat(48)};
+  const id="00000000-0000-0000-0000-000000000001";
+  const fake=async(url,init)=>{assert.equal(url,"https://control.example.invalid/internal/wefix/v1/media");assert.equal(JSON.parse(init.body).input.id,id);return new Response(new Uint8Array([1,2]),{headers:{"content-type":"image/png","content-length":"2"}});};
+  assert.equal((await engineMedia(u,"result",id,"full",settings,fake)).length,2);
+  await assert.rejects(engineMedia(u,"result",id,"full",settings,async()=>new Response("bad",{headers:{"content-type":"text/html","content-length":"3"}})));
+  await assert.rejects(engineMedia(u,"../admin",id,"full",settings,fake));
+});
