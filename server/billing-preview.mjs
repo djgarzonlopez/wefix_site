@@ -6,6 +6,8 @@ import {fileURLToPath} from "node:url";
 import {paymentConfig,stripeClient,verifyEvent} from "./stripe.mjs";
 import {purchases} from "./purchases.mjs";
 import {sandboxCredits} from "./sandbox-credit-ledger.mjs";
+import {allocateCredits} from "./credit-allocation.mjs";
+import {engine,engineConfigured} from "./engine.mjs";
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const fail=status=>Object.assign(new Error("Payment service unavailable"),{status});
 export function billingCandidate(pool,origin,env=process.env,fetchImpl=fetch){
@@ -17,8 +19,16 @@ export function billingCandidate(pool,origin,env=process.env,fetchImpl=fetch){
     async u=>{if(typeof u.id!=="string"||!u.id||typeof u.subject!=="string"||!u.subject)throw fail(403);},origin,(operation,outcome)=>metrics.observe(operation,outcome));
   return {config,service,metrics,exposition:()=>billingExposition(pool,config,metrics)};
 }
+export function websiteBilling(pool,origin,env=process.env,fetchImpl=fetch){
+  const config=paymentConfig(env);
+  if(config.mode==="test")return billingCandidate(pool,origin,env,fetchImpl);
+  if(!engineConfigured(env)||! /^[!-~]{48,512}$/.test(env.MAI_WEFIX_CREDIT_SECRET||"")||env.MAI_WEFIX_CREDIT_SECRET===env.MAI_WEFIX_SERVICE_SECRET)throw fail(503);
+  const stripe=stripeClient(config,fetchImpl),metrics=new BillingMetrics();
+  const service=purchases(pool,stripe,config,p=>{if(p.stripe_mode!=="live"||p.stripe_account!==config.account)throw fail(503);return allocateCredits(p,env,fetchImpl);},async u=>{const profile=await engine("profile",u,{},env,fetchImpl);if(!Number.isSafeInteger(profile.credits))throw fail(503);},origin,(operation,outcome)=>metrics.observe(operation,outcome));
+  return {config,service,metrics,exposition:()=>billingExposition(pool,config,metrics)};
+}
 export function registerBillingPreview(app,{user,sameOrigin,noStore,config,service,metrics=new BillingMetrics()}){
-  if(config.mode!=="test")throw fail(503);
+  if(!["test","live"].includes(config.mode))throw fail(503);
   const checkoutPage=(_req,res)=>{
     noStore(res);
     // Scoped to the payment document; never relax the marketing/help CSP.
@@ -35,7 +45,7 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   };
   const exact=(value,keys)=>value&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).sort().join(",")===[...keys].sort().join(",");
   const requireJson=req=>{if(!req.is("application/json"))throw fail(400);};
-  app.get("/api/billing/packages",user,route(async()=>({mode:"test",packages:config.packages.map(p=>({id:p.id,credits:p.credits,amount:p.amount,currency:p.currency}))})));
+  app.get("/api/billing/packages",user,route(async()=>({mode:config.mode,packages:config.packages.map(p=>({id:p.id,credits:p.credits,amount:p.amount,currency:p.currency}))})));
   app.get("/api/billing/purchases",user,route(async req=>({items:await service.history(req.user)})));
   app.get("/api/billing/purchases/:id",user,route(req=>service.status(req.params.id,req.user)));
   app.get("/api/billing/purchases/:id/receipt",user,async(req,res)=>{
