@@ -73,12 +73,13 @@ test("credit transport uses separate secret, fresh nonce and stable purchase ID"
 test("fulfilment records a retry on lost allocation response and succeeds on next delivery",async()=>{
   let attempts=0,fulfilled=false,retried=false;
   const pool={query:async(sql,args)=>{
-    if(sql.startsWith("WITH candidate"))return {rows:[{...p,attempts:++attempts}]};
+    if(sql.startsWith("WITH candidate"))return {rows:[{...p,payment_intent:"pi_example",attempts:++attempts}]};
     if(sql.includes("interval '5 minutes'")){retried=true;return {rowCount:1};}
+    if(sql.startsWith("SELECT 1 FROM wefix_purchases"))return {rowCount:1};
     if(sql.includes("SET state=$2")){fulfilled=args[1]==="fulfilled";return {rowCount:1};}
     throw Error("Unexpected query");
   }};
-  const service=purchases(pool,{},config,async()=>{if(attempts===1)throw Error("lost");return "granted";},null,"https://wefix.pics");
+  const service=purchases(pool,{account:async()=>{},paymentIntent:async()=>riskIntent()},config,async()=>{if(attempts===1)throw Error("lost");return "granted";},null,"https://wefix.pics");
   assert.equal(await service.retryOne(),true);assert.equal(retried,true);assert.equal(fulfilled,false);
   assert.equal(await service.retryOne(),true);assert.equal(fulfilled,true);
 });
@@ -172,4 +173,40 @@ test("receipt ownership and provider evidence are checked before exposing a host
   }
   row.state="pending";
   await assert.rejects(svc.receipt(id,user),{status:404});
+});
+
+function riskIntent(delta={}){
+  return {id:"pi_example",status:"succeeded",livemode:false,metadata:{wefix_purchase_id:id},amount_received:p.amount,currency:p.currency,
+    latest_charge:{id:"ch_example",payment_intent:"pi_example",paid:true,status:"succeeded",amount:p.amount,currency:p.currency,livemode:false,amount_refunded:0,disputed:false,...delta}};
+}
+test("refund and dispute notifications hold the purchase without reversing credits",async()=>{
+  for(const [type,object,delta] of [
+    ["charge.refunded",{id:"ch_example",payment_intent:"pi_example"},{amount_refunded:100}],
+    ["refund.updated",{id:"re_example",payment_intent:"pi_example",charge:"ch_example"},{amount_refunded:500}],
+    ["charge.dispute.closed",{id:"dp_example",payment_intent:"pi_example",charge:"ch_example"},{disputed:false}]]){
+    const calls=[];
+    const pool={query:async(sql,args)=>{calls.push({sql,args});return sql.startsWith("SELECT *")?{rows:[{...p,state:"fulfilled",payment_intent:"pi_example"}]}:{rowCount:1};}};
+    const svc=purchases(pool,{account:async()=>{},paymentIntent:async()=>riskIntent(delta)},config,async()=>assert.fail("no allocation"),null,"https://wefix.pics");
+    const event={id:"evt_example",type,livemode:false,data:{object}};
+    assert.equal(await svc.webhook(event),true);
+    assert.match(calls[1].sql,/ON CONFLICT DO NOTHING/);
+    assert.match(calls[1].sql,/state='review'/);
+    assert.deepEqual(calls[1].args,[config.account,config.mode,event.id,id,"pi_example",type,delta.amount_refunded||0,delta.disputed||false]);
+    await assert.rejects(svc.webhook({...event,livemode:true}),{status:400});
+    await assert.rejects(svc.webhook({...event,data:{object:{...object,payment_intent:"pi_other"}}}),{status:409});
+  }
+});
+test("credit fulfilment checks provider risk and current lease before dispatch",async()=>{
+  for(const [delta,current,grants] of [[{amount_refunded:1},true,0],[{disputed:true},true,0],[{},false,0],[{},true,1]]){
+    let allocated=0;
+    const calls=[],pool={query:async(sql,args)=>{
+      calls.push({sql,args});
+      if(sql.startsWith("WITH candidate"))return {rows:[{...p,payment_intent:"pi_example",attempts:1}]};
+      if(sql.startsWith("SELECT 1"))return {rowCount:current?1:0};
+      return {rowCount:1};
+    }};
+    const svc=purchases(pool,{account:async()=>{},paymentIntent:async()=>riskIntent(delta)},config,async()=>{allocated++;return "granted";},null,"https://wefix.pics");
+    assert.equal(await svc.retryOne(),true);assert.equal(allocated,grants);
+    if(delta.amount_refunded||delta.disputed)assert.ok(calls.some(c=>c.sql.includes("state='review'")));
+  }
 });
