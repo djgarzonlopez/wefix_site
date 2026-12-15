@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f4f6fb">
+<title>WeFix</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/assets/fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/photo-tool.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap top-row">
+    <a class="brand" href="#/fix" aria-label="WeFix home"><img src="/assets/wordmark.svg" alt="" width="106" height="40"></a>
+    <nav class="tabs" id="tabs" aria-label="Main" hidden>
+      <a href="#/fix" data-view="fix">Fix a photo</a>
+      <a href="#/photos" data-view="photos">My photos</a>
+      <a href="#/account" data-view="account">Account</a><a href="/help">Help Centre</a>
+    </nav>
+    <a class="credits" id="who" href="#/account" hidden><b id="credits">0</b> credits</a>
+  </div>
+</header>
+
+<main id="main">
+  <!-- signed out -->
+  <section class="view" id="v-signin" hidden aria-labelledby="h-signin">
+    <div class="wrap narrow">
+      <h1 id="h-signin">Sign in to WeFix</h1>
+      <p class="lede">Continue securely with your WeFix account.</p>
+      <div class="panel">
+        <button class="btn" type="button" id="photo-signin">Continue with Google</button>
+        <p id="si-msg" role="status"></p>
+        <p class="small">Existing email-link and other sign-in methods require account migration before launch. <a href="/help">Help Centre</a></p>
+        <p class="small">By continuing you agree to the <a href="/terms.html">terms</a> and <a href="/privacy.html">privacy policy</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- fix a photo -->
+  <section class="view" id="v-fix" hidden aria-labelledby="h-fix">
+    <div class="wrap">
+      <h1 id="h-fix">Fix a photo</h1>
+      <p class="banner" id="eb-banner" hidden></p>
+      <div class="grid">
+        <div class="step">
+          <h2><span class="n" aria-hidden="true">1</span> Choose a photo</h2>
+          <label class="drop" id="drop" for="file">
+            <input id="file" type="file" accept="image/jpeg,image/png,image/webp" class="vh">
+            <img id="pick-img" alt="" hidden>
+            <span id="pick-empty"><b>Choose a photo</b> or drop it here<br><span class="small">JPEG, PNG or WebP, up to 25 MB</span></span>
+          </label>
+          <p class="msg" id="up-msg" role="status" aria-live="polite"></p>
+          <div class="recent" id="recent-wrap" hidden>
+            <p class="small">Or one you uploaded before:</p>
+            <div class="recent-row" id="recent"></div>
+          </div>
+        </div>
+
+        <form class="step" id="job" novalidate>
+          <h2><span class="n" aria-hidden="true">2</span> Choose what to fix</h2>
+          <fieldset class="choices">
+            <legend class="vh">Job</legend>
+            <label class="choice"><input type="radio" name="mode" value="restore"><span><b>Restore</b>Repair scratches, fading, stains and tears.</span></label>
+            <label class="choice"><input type="radio" name="mode" value="upscale" checked><span><b>Upscale</b>Make it larger and sharper.</span></label>
+            <label class="choice"><input type="radio" name="mode" value="both"><span><b>Both</b>Repair first, then enlarge.</span></label>
+          </fieldset>
+          <fieldset class="opts" id="o-size">
+            <legend>Size</legend>
+            <div class="seg">
+              <label><input type="radio" name="target" value="4k" checked><span>4K</span></label>
+              <label><input type="radio" name="target" value="2x"><span>2×</span></label>
+              <label><input type="radio" name="target" value="4x"><span>4×</span></label>
+              <label><input type="radio" name="target" value="custom"><span>Custom</span></label>
+            </div>
+            <div class="dims" id="o-dims" hidden>
+              <label>Width (px)<input type="number" name="width" inputmode="numeric" min="64" max="8192" step="1" placeholder="auto"></label>
+              <label>Height (px)<input type="number" name="height" inputmode="numeric" min="64" max="8192" step="1" placeholder="auto"></label>
+            </div>
+            <p class="small" id="o-size-note">4K makes the long side 3840 pixels. It never makes a photo smaller.</p>
+          </fieldset>
+          <fieldset class="opts" id="o-repair" hidden>
+            <legend>Also</legend>
+            <label class="check"><input type="checkbox" name="deblur"> Remove blur and camera shake</label>
+          </fieldset>
+          <fieldset class="opts" id="o-color">
+            <legend>Colour</legend>
+            <label class="check"><input type="checkbox" name="colorize"> Colourise a black and white photo</label>
+            <div class="cz" id="o-cz" hidden>
+              <div>
+                <span class="lbl" id="cz-strength">How strong the colours are</span>
+                <div class="seg" role="radiogroup" aria-labelledby="cz-strength">
+                  <label><input type="radio" name="color_style" value="natural" checked><span>Natural</span></label>
+                  <label><input type="radio" name="color_style" value="vivid"><span>Vivid</span></label>
+                  <label><input type="radio" name="color_style" value="muted"><span>Muted</span></label>
+                </div>
+              </div>
+              <label>Period of the photo
+                <select name="era">
+                  <option value="">Not sure</option>
+                  <option>1900s</option><option>1910s</option><option>1920s</option><option>1930s</option><option>1940s</option>
+                  <option>1950s</option><option>1960s</option><option>1970s</option><option>1980s</option>
+                </select>
+              </label>
+              <label>Colours you know (optional)
+                <input type="text" name="note" maxlength="200" autocomplete="off" placeholder="For example: blue dress, brown eyes, red car">
+              </label>
+              <p class="small">The note can only describe colours.</p>
+            </div>
+          </fieldset>
+          <button class="btn big" id="go" type="submit" disabled>Fix this photo</button>
+          <p class="msg" id="go-msg" role="status" aria-live="polite"></p>
+          <p class="small">Results are made with AI. Faces and small text can come out differently, so compare before you use one. If a job fails, its credits come back.</p>
+        </form>
+      </div>
+
+      <section class="results" aria-labelledby="h-jobs">
+        <div class="results-head">
+          <h2 id="h-jobs">Recent jobs</h2>
+          <a class="link" href="#/photos">All my photos</a>
+        </div>
+        <p class="small" id="jobs-empty">Photos you fix appear here while they are made.</p>
+        <ol class="jobs" id="jobs"></ol>
+      </section>
+    </div>
+  </section>
+
+  <!-- my photos -->
+  <section class="view" id="v-photos" hidden aria-labelledby="h-photos">
+    <div class="wrap">
+      <h1 id="h-photos">My photos</h1>
+      <section aria-labelledby="h-res" class="block">
+        <div class="results-head"><h2 id="h-res">Fixed photos</h2><span class="small" id="res-count"></span></div>
+        <p class="small" id="res-empty" hidden>Nothing fixed yet. <a href="#/fix">Fix your first photo</a>.</p>
+        <ul class="gallery" id="gallery"></ul>
+        <button class="btn ghost" id="res-more" type="button" hidden>Show more</button>
+      </section>
+      <section aria-labelledby="h-ups" class="block">
+        <div class="results-head"><h2 id="h-ups">Uploads</h2><button class="link danger" id="ups-clear" type="button" hidden disabled>Delete all uploads</button></div>
+        <p class="small">The originals you uploaded. Deleting one doesn't delete what was made from it.</p>
+        <p class="small" id="ups-empty" hidden>No uploads.</p>
+        <ul class="gallery small-tiles" id="uploads"></ul>
+      </section>
+    </div>
+  </section>
+
+  <!-- account -->
+  <section class="view" id="v-account" hidden aria-labelledby="h-account">
+    <div class="wrap narrow-wide">
+      <h1 id="h-account">Account</h1>
+      <div class="panel">
+        <dl class="facts">
+          <div><dt>Email</dt><dd id="a-email"></dd></div>
+          <div><dt>Credits</dt><dd><b id="a-credits">0</b></dd></div>
+        </dl>
+        <p class="small" id="a-prices"></p>
+        <p class="small">Buying credits opens at launch.</p>
+        <p class="row"><button class="btn ghost" id="signout" type="button">Sign out</button></p>
+      </div>
+
+      <div class="panel">
+        <h2>Credit history</h2>
+        <p class="small" id="hist-empty" hidden>No credit changes yet.</p>
+        <div class="scroll"><table class="hist" id="hist" hidden>
+          <thead><tr><th scope="col">Date</th><th scope="col">What</th><th scope="col" class="num">Credits</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </div>
+
+      <div class="panel">
+        <h2>Your data</h2>
+        <p>Your uploads and results are private to your account. You can delete them at any time.</p>
+        <p class="row"><button class="btn ghost danger" id="del-photos" type="button">Delete all my WeFix photos</button></p>
+        <p class="small">Deletes every upload and result in WeFix. Your account and credits stay.</p>
+        <p class="row"><button class="btn ghost danger" id="del-account" type="button" disabled>Delete my account</button></p>
+        <p class="small">Account deletion is not available in this migration candidate. <a href="/help/conversations/new">Contact support</a>.</p>
+        <p class="msg" id="data-msg" role="status" aria-live="polite"></p>
+      </div>
+
+      <p class="small"><a href="https://wefix.pics/terms.html" target="_blank" rel="noopener">Terms</a> · <a href="https://wefix.pics/privacy.html" target="_blank" rel="noopener">Privacy</a></p>
+    </div>
+  </section>
+</main>
+
+<!-- one photo -->
+<dialog id="viewer" aria-labelledby="vw-title">
+  <div class="vw-head"><h2 id="vw-title">Photo</h2><button class="link" id="vw-close" type="button">Close</button></div>
+  <div id="vw-body"></div>
+  <p class="small" id="vw-meta"></p>
+  <p class="row">
+    <a class="btn" id="vw-dl" download>Download</a>
+    <button class="btn ghost" id="vw-again" type="button">Fix this again</button>
+    <button class="btn ghost" id="vw-report" type="button">Report a problem</button>
+    <button class="btn ghost danger" id="vw-del" type="button">Delete</button>
+  </p>
+  <p class="msg" id="vw-msg" role="status" aria-live="polite"></p>
+</dialog>
+
+<dialog id="consent" aria-labelledby="c-title">
+  <form method="dialog">
+    <h2 id="c-title">Before you upload</h2>
+    <p id="c-text"></p>
+    <p class="small">WeFix does not create explicit images of real people.</p>
+    <p class="row"><button class="btn" value="yes">I agree</button><button class="btn ghost" value="no">Cancel</button></p>
+  </form>
+</dialog>
+
+<dialog id="confirm" aria-labelledby="cf-title">
+  <form method="dialog">
+    <h2 id="cf-title"></h2>
+    <p id="cf-text"></p>
+    <label class="cf-field" id="cf-field" hidden><span id="cf-label"></span><input id="cf-input" autocomplete="off"></label>
+    <p class="row"><button class="btn danger-fill" value="yes" id="cf-ok"></button><button class="btn ghost" value="no">Cancel</button></p>
+  </form>
+</dialog>
+
+<footer class="foot"><div class="wrap"><p class="small">WeFix is in private testing. Photos and results are kept private to your account.</p></div></footer>
+<script src="/js/photo-tool.js" defer></script>
+</body>
+</html>
