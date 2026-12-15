@@ -108,3 +108,49 @@ test("purchase history and status expose only customer-safe fields",async()=>{
   assert.deepEqual(await svc.status(id,user),expected);
   assert.deepEqual(await svc.history(user),[expected]);
 });
+
+test("pending reconciliation is scoped, leased and recovers a paid session",async()=>{
+  const calls=[];
+  const pool={query:async(sql,args)=>{
+    calls.push({sql,args});
+    if(sql.startsWith("WITH candidate"))return {rows:[{id,session_id:p.session_id,reconcile_attempts:2}]};
+    if(sql.startsWith("SELECT *"))return {rows:[{...p,state:"pending"}]};
+    return {rowCount:1};
+  }};
+  const stripe={account:async()=>{},session:async()=>s,items:async()=>items};
+  const svc=purchases(pool,stripe,config,async()=>assert.fail("pending reconciliation must not grant credits"),null,"https://wefix.pics");
+  assert.equal(await svc.reconcilePendingOne(),true);
+  assert.match(calls[0].sql,/session_id IS NOT NULL/);
+  assert.match(calls[0].sql,/SKIP LOCKED/);
+  assert.deepEqual(calls[0].args,[config.account,config.mode]);
+  assert.ok(calls.some(c=>c.sql.includes("state='paid'")&&c.args[2]===s.payment_intent));
+});
+test("pending reconciliation retries provider errors and rejects mismatched purchase references",async()=>{
+  for(const stripe of [{account:async()=>{throw Error("offline");}},
+    {account:async()=>{},session:async()=>({...s,metadata:{wefix_purchase_id:"efc9c010-99a2-4c09-9da2-160a49f409a1"}})}]){
+    const calls=[];
+    const pool={query:async(sql,args)=>{
+      calls.push({sql,args});
+      if(sql.startsWith("WITH candidate"))return {rows:[{id,session_id:p.session_id,reconcile_attempts:3}]};
+      return {rowCount:1};
+    }};
+    const svc=purchases(pool,stripe,config,null,null,"https://wefix.pics");
+    assert.equal(await svc.reconcilePendingOne(),true);
+    assert.equal(calls.length,2);
+    assert.match(calls[1].sql,/5 minutes/);
+    assert.deepEqual(calls[1].args,[id,3]);
+  }
+});
+test("expiry requires matching provider evidence and cannot overwrite a paid row",async()=>{
+  const calls=[];
+  const pool={query:async(sql,args)=>{
+    calls.push({sql,args});
+    if(sql.startsWith("SELECT *"))return {rows:[{...p,state:"pending"}]};
+    return {rowCount:1};
+  }};
+  const stripe={account:async()=>{},session:async()=>({...s,status:"expired",payment_status:"unpaid"})};
+  const svc=purchases(pool,stripe,config,null,null,"https://wefix.pics");
+  assert.equal(await svc.reconcile(p.session_id),false);
+  assert.match(calls[1].sql,/state='expired'.*state='pending'/);
+  assert.deepEqual(calls[1].args,[id,p.session_id]);
+});
