@@ -3,11 +3,12 @@ import { fromNodeHeaders } from "better-auth/node";
 import pg from "pg";
 import { randomUUID,randomBytes } from "node:crypto";
 import {magicLink} from "better-auth/plugins";
-import {engineConfigured,sendSigninLink} from "./engine.mjs";
+import {engineConfigured} from "./engine.mjs";
+import {transactionalEmailAvailable,sendSigninLink} from "./transactional-email.mjs";
 import { origin, required, isProduction, validateEnvironment } from "./config.mjs";
 validateEnvironment();
 export const pool = new pg.Pool({connectionString: required("DATABASE_URL"), max: 10});
-export const nativeEmailEnabled=process.env.WEFIX_NATIVE_EMAIL_AUTH==="true"&&engineConfigured();
+export const nativeEmailEnabled=transactionalEmailAvailable()&&engineConfigured();
 export const auth = betterAuth({
   plugins:nativeEmailEnabled?[magicLink({expiresIn:900,storeToken:"hashed",generateToken:()=>randomBytes(32).toString("base64url"),sendMagicLink:async({email,token})=>{await sendSigninLink(email,token);}})]:[],
   appName: "WeFix",
