@@ -453,6 +453,123 @@
           "placement": "bottom"
         }
       }
+    },
+    {
+      "id": 11,
+      "title": "Payments due for independent risk review",
+      "description": "Fulfilled payments past their daily provider recheck deadline. Lease claims and retries do not reset this count.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (payment_mode) (wefix_billing_risk_due{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",payment_mode=\"$payment_mode\"})",
+          "legendFormat": "{{payment_mode}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "title": "Oldest overdue risk check",
+      "description": "Age beyond the last successful daily risk-check deadline, independent of temporary leases and retry backoff.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (payment_mode) (wefix_billing_risk_overdue_seconds{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",payment_mode=\"$payment_mode\"})",
+          "legendFormat": "{{payment_mode}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "title": "Independent risk reconciliation outcomes",
+      "description": "Provider recheck outcomes over 15 minutes. A review is an operational hold, never an automatic refund or credit reversal.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome,payment_mode) (increase(wefix_billing_operations_total{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",payment_mode=\"$payment_mode\",operation=\"risk_reconciliation\"}[15m]))",
+          "legendFormat": "{{outcome}} / {{payment_mode}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
     }
   ]
 }
