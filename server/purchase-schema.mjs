@@ -25,6 +25,19 @@ export async function migratePurchases(pool){
     ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS reconcile_attempts integer NOT NULL DEFAULT 0;
     ALTER TABLE wefix_purchases DROP CONSTRAINT IF EXISTS wefix_purchases_state_check;
     ALTER TABLE wefix_purchases ADD CONSTRAINT wefix_purchases_state_check CHECK (state IN ('pending','paid','fulfilled','review','expired'));
+    CREATE TABLE IF NOT EXISTS wefix_payment_risk_events (
+      stripe_account text NOT NULL,
+      stripe_mode text NOT NULL CHECK (stripe_mode IN ('test','live')),
+      event_id text NOT NULL,
+      purchase_id uuid NOT NULL REFERENCES wefix_purchases(id),
+      payment_intent text NOT NULL,
+      event_type text NOT NULL,
+      refund_minor integer NOT NULL CHECK (refund_minor>=0),
+      disputed boolean NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY(stripe_account,stripe_mode,event_id)
+    );
+    CREATE INDEX IF NOT EXISTS wefix_payment_risk_purchase_idx ON wefix_payment_risk_events(purchase_id);
     CREATE INDEX IF NOT EXISTS wefix_purchases_pending_idx ON wefix_purchases(stripe_account,stripe_mode,reconcile_after) WHERE state='pending' AND session_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS wefix_purchases_owner_idx ON wefix_purchases(user_id,created_at DESC);
     CREATE INDEX IF NOT EXISTS wefix_purchases_retry_idx ON wefix_purchases(next_attempt_at) WHERE state='paid';

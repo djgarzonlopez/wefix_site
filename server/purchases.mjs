@@ -98,8 +98,39 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
     if(url.origin!=="https://pay.stripe.com"||url.username||url.password||!url.pathname.startsWith("/receipts/")||url.href.length>4096)throw error(404);
     return {url:url.href};
   }
+  async function riskEvent(event){
+    const object=event.data.object, intentId=object.payment_intent;
+    if(typeof intentId!=="string"||!/^pi_[A-Za-z0-9]+$/.test(intentId))throw error(400);
+    await stripe.account();
+    const intent=await stripe.paymentIntent(intentId),charge=intent?.latest_charge;
+    const id=intent?.metadata?.wefix_purchase_id;
+    if(typeof id!=="string"||!uuid.test(id))return false;
+    const p=(await pool.query("SELECT * FROM wefix_purchases WHERE id=$1 AND stripe_account=$2 AND stripe_mode=$3",[id,...scope])).rows[0];
+    if(!p)return false;
+    if(intent.id!==intentId||intent.livemode!==(config.mode==="live")||intent.status!=="succeeded"||
+      intent.amount_received!==p.amount||intent.currency!==p.currency||(p.payment_intent&&p.payment_intent!==intentId)||
+      !charge||charge.payment_intent!==intentId||charge.livemode!==(config.mode==="live")||charge.paid!==true||
+      charge.amount!==p.amount||charge.currency!==p.currency||
+      !Number.isSafeInteger(charge.amount_refunded)||charge.amount_refunded<0||charge.amount_refunded>p.amount||
+      typeof charge.disputed!=="boolean")throw error(409);
+    const chargeId=event.type==="charge.refunded"?object.id:object.charge;
+    if(charge.id!==chargeId||!/^ch_[A-Za-z0-9]+$/.test(chargeId||""))throw error(409);
+    // Keep an append-only, minimal receipt; do not retain raw event bodies,
+    // refund reasons, customer data or evidence submitted to Stripe.
+    // Even a closed dispute or failed refund stays on review until an
+    // approved policy explicitly releases it. No automatic credit reversal.
+    await pool.query(`WITH recorded AS (
+      INSERT INTO wefix_payment_risk_events(stripe_account,stripe_mode,event_id,purchase_id,payment_intent,event_type,refund_minor,disputed)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING purchase_id
+    ) UPDATE wefix_purchases SET state='review',payment_intent=$5,updated_at=now()
+      WHERE id IN (SELECT purchase_id FROM recorded) AND state IN ('pending','paid','fulfilled','review')
+      AND (payment_intent IS NULL OR payment_intent=$5)`,
+      [...scope,event.id,p.id,intentId,event.type,charge.amount_refunded,charge.disputed]);
+    return true;
+  }
   async function webhook(event){
     if(event.livemode!==(config.mode==="live")||(event.account&&event.account!==config.account))throw error(400);
+    if(["charge.refunded","refund.created","refund.updated","refund.failed","charge.dispute.created","charge.dispute.updated","charge.dispute.closed","charge.dispute.funds_withdrawn","charge.dispute.funds_reinstated"].includes(event.type))return riskEvent(event);
     if(!["checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.expired"].includes(event.type))return false;
     return reconcile(event.data.object.id);
   }
@@ -132,6 +163,23 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
       FROM candidate WHERE p.id=candidate.id RETURNING p.*`,scope)).rows[0];
     if(!p)return false;
     try{
+      // Re-read the provider's current charge before dispatching an allocation.
+      // A refund/dispute can still race the remote call: do not claim atomic
+      // exclusion across Stripe and mAIstudio; retain review for reconciliation.
+      await stripe.account();
+      const intent=await stripe.paymentIntent(p.payment_intent),charge=intent?.latest_charge;
+      if(intent?.id!==p.payment_intent||intent.status!=="succeeded"||intent.livemode!==(config.mode==="live")||
+        intent.metadata?.wefix_purchase_id!==p.id||intent.amount_received!==p.amount||intent.currency!==p.currency||
+        !charge||charge.payment_intent!==p.payment_intent||charge.paid!==true||charge.status!=="succeeded"||
+        charge.amount!==p.amount||charge.currency!==p.currency||charge.livemode!==(config.mode==="live")||
+        !Number.isSafeInteger(charge.amount_refunded)||charge.amount_refunded<0||charge.amount_refunded>p.amount||
+        typeof charge.disputed!=="boolean")throw error(409);
+      if(charge.amount_refunded>0||charge.disputed){
+        await pool.query("UPDATE wefix_purchases SET state='review',updated_at=now() WHERE id=$1 AND state='paid' AND attempts=$2",[p.id,p.attempts]);
+        return true;
+      }
+      const current=await pool.query("SELECT 1 FROM wefix_purchases WHERE id=$1 AND state='paid' AND attempts=$2",[p.id,p.attempts]);
+      if(current.rowCount!==1)return true;
       const state=await allocate(p);
       if(!["granted","reversed"].includes(state))throw new Error("Unexpected receipt");
       await pool.query("UPDATE wefix_purchases SET state=$2,updated_at=now() WHERE id=$1 AND state='paid' AND attempts=$3",[p.id,state==="granted"?"fulfilled":"review",p.attempts]);
