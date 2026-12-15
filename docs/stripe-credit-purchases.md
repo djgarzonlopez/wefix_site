@@ -1,0 +1,25 @@
+# WeFix credit purchases — unmounted foundation
+
+The first hosting release retains the incumbent restoration-capable photo tool and Help Centre. This module is deliberately not mounted, does not schedule a background worker, and does not change the protected deployment payload or public site. No payment is accepted by this change.
+
+## Configuration for later commerce activation
+
+Use dedicated WeFix Stripe account keys (test first); do not use another RT product's credentials. Required future configuration:
+
+- STRIPE_MODE: test or live.
+- STRIPE_ACCOUNT_ID: expected dedicated acct_ identifier; verified using GET /v1/account.
+- STRIPE_SECRET_KEY: dedicated sk_ or appropriately scoped rk_ key.
+- STRIPE_PUBLISHABLE_KEY: same mode and account, pk_ key.
+- STRIPE_WEBHOOK_SECRET: dedicated endpoint signing secret.
+- WEFIX_CREDIT_PACKAGES: reviewed JSON catalogue, each entry exactly {id,price,credits,amount,currency}; amount is in the currency's minor unit. No approved packages exist yet; do not use example prices in live.
+- MAI_WEFIX_CONTROL_URL, MAI_WEFIX_SERVICE_SECRET and independently generated MAI_WEFIX_CREDIT_SECRET: existing processing provisioning and separate grant transport.
+
+Stripe API version 2026-06-24.dahlia and browser https://js.stripe.com/dahlia/stripe.js follow the existing RT implementation. Checkout Sessions use mode=payment, ui_mode=elements and explicit card payment methods. The product owns the final quote and return context; no recurring charge or saved-card flow is introduced.
+
+## Persistence and fulfilment
+
+The additive migration runs with existing auth migrations. A durable website purchase UUID binds authenticated account, stable subject, package, price, amount, credits and Stripe account/mode. Retry the same logical attempt with the same UUID and Stripe idempotency key; never blindly recreate a lost session outside the provider key retention window. Verify the actual account and Price before creating a Session. Signed webhook verification operates on raw bytes, with timestamp tolerance. Reconciliation fetches the provider Session and line items; only a complete paid exact-match Session can transition pending to paid. The paid row is the durable fulfilment queue. A leased retry calls mAIstudio's independent grant endpoint with the same purchase UUID and fresh transport nonce. The mAIstudio receipt is authoritative for allocation. Browser success is never payment proof. No competing balance is stored here.
+
+## Remaining activation gates
+
+Before any route is mounted, finish native processing identity continuity (including incumbent photo tool), decide package amounts/currencies/tax and refund/dispute/consumed-credit policy, and implement authenticated checkout and owner-scoped return/history routes, raw-body webhook route, durable scheduled retry and pending-session reconciliation, checkout attempt reuse/expiry/rate limits, safe worker shutdown, monitoring, retention/account deletion, and dedicated config delivery through the tagged deployment receiver. Verify restricted key access, account/mode consistency, runtime configuration, no secret logging, route-scoped CSP, effective browser Stripe.js/Elements actions, accessible error recovery, exact charge display and sandbox card/decline/3DS/duplicate/lost-response tests. No production payment activation until refund and dispute handling is accepted; this foundation only grants credits and does not implement refund automation. Existing hosting-only release is unaffected.
