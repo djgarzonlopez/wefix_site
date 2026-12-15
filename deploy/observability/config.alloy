@@ -18,7 +18,7 @@ prometheus.scrape "wefix_website" {
   follow_redirects = false
   honor_labels = false
   honor_timestamps = false
-  sample_limit = 160
+  sample_limit = 220
   body_size_limit = "64KiB"
   authorization {
     type = "Bearer"
@@ -29,12 +29,12 @@ prometheus.scrape "wefix_website" {
 prometheus.relabel "wefix" {
   forward_to = [prometheus.remote_write.grafana_cloud.receiver]
   rule {
-    source_labels = ["__name__", "route_group", "status_class", "le"]
-    regex = "wefix_website_http_requests_total;(auth|support|help|processing|waitlist|app|website);(2xx|3xx|4xx|5xx|other);|wefix_website_http_duration_seconds_bucket;(auth|support|help|processing|waitlist|app|website);;(0[.]01|0[.]05|0[.]1|0[.]25|0[.]5|1|1[.]0|2[.]5|5|5[.]0|10|10[.]0|30|30[.]0|[+]Inf)|wefix_website_http_duration_seconds_(count|sum);(auth|support|help|processing|waitlist|app|website);;|(wefix_website_log_dropped_total|wefix_website_uptime_seconds|up|scrape_duration_seconds|scrape_samples_scraped);;;"
+    source_labels = ["__name__", "route_group", "status_class", "le", "operation", "outcome", "state"]
+    regex = "wefix_website_http_requests_total;(auth|support|help|processing|waitlist|app|website);(2xx|3xx|4xx|5xx|other);;;;|wefix_website_http_duration_seconds_bucket;(auth|support|help|processing|waitlist|app|website);;(0[.]01|0[.]05|0[.]1|0[.]25|0[.]5|1|1[.]0|2[.]5|5|5[.]0|10|10[.]0|30|30[.]0|[+]Inf);;;|wefix_website_http_duration_seconds_(count|sum);(auth|support|help|processing|waitlist|app|website);;;;;|(wefix_website_log_dropped_total|wefix_website_uptime_seconds|up|scrape_duration_seconds|scrape_samples_scraped);;;;;;|wefix_billing_operations_total;;;;(checkout|webhook|reconciliation|fulfilment|receipt);(success|error|retry|review|ignored);|wefix_billing_(purchases|oldest_state_seconds);;;;;;(pending|paid|fulfilled|review|expired)|wefix_billing_snapshot_up;;;;;;"
     action = "keep"
   }
   rule {
-    regex = "__name__|job|product|service_namespace|environment|instance|collector|route_group|status_class|le"
+    regex = "__name__|job|product|service_namespace|environment|instance|collector|route_group|status_class|le|operation|outcome|state"
     action = "labelkeep"
   }
 }

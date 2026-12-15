@@ -1,6 +1,7 @@
 // Candidate only: register explicitly after native processing and sandbox admission.
 // Never mount this router in the existing hosting-only release.
 import express from "express";
+import {BillingMetrics,billingExposition} from "./billing-metrics.mjs";
 import {fileURLToPath} from "node:url";
 import {paymentConfig,stripeClient,verifyEvent} from "./stripe.mjs";
 import {purchases} from "./purchases.mjs";
@@ -13,12 +14,12 @@ export function billingCandidate(pool,origin,env=process.env,fetchImpl=fetch){
   // This candidate cannot accept live payments.
   if(config.mode!=="test"||!engineConfigured(env)||! /^[!-~]{48,512}$/.test(env.MAI_WEFIX_CREDIT_SECRET||"")||
     env.MAI_WEFIX_CREDIT_SECRET===env.MAI_WEFIX_SERVICE_SECRET)throw fail(503);
-  const stripe=stripeClient(config,fetchImpl);
+  const stripe=stripeClient(config,fetchImpl),metrics=new BillingMetrics();
   const service=purchases(pool,stripe,config,p=>allocateCredits(p,env,fetchImpl),
-    async u=>{const profile=await engine("profile",u,{},env,fetchImpl);if(!Number.isSafeInteger(profile.credits))throw fail(503);},origin);
-  return {config,service};
+    async u=>{const profile=await engine("profile",u,{},env,fetchImpl);if(!Number.isSafeInteger(profile.credits))throw fail(503);},origin,(operation,outcome)=>metrics.observe(operation,outcome));
+  return {config,service,metrics,exposition:()=>billingExposition(pool,config,metrics)};
 }
-export function registerBillingPreview(app,{user,sameOrigin,noStore,config,service}){
+export function registerBillingPreview(app,{user,sameOrigin,noStore,config,service,metrics=new BillingMetrics()}){
   if(config.mode!=="test")throw fail(503);
   const checkoutPage=(_req,res)=>{
     noStore(res);
@@ -30,9 +31,9 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   app.get("/billing/return",user,checkoutPage);
   app.get("/billing/history",user,(_req,res)=>{noStore(res);res.sendFile(fileURLToPath(new URL("./purchase-history.html",import.meta.url)));});
   const json=express.json({limit:"4kb",strict:true});
-  const route=fn=>async(req,res)=>{
+  const route=(fn,operation)=>async(req,res)=>{
     noStore(res);
-    try{res.json(await fn(req));}catch(err){const status=[400,401,403,404,409,429].includes(err?.status)?err.status:503;res.status(status).json({error:status===404?"Purchase not found":status===409?"Purchase cannot be resumed. Check your purchase history.":"Payment request could not be completed."});}
+    try{const result=await fn(req);if(operation)metrics.observe(operation,"success");res.json(result);}catch(err){if(operation)metrics.observe(operation,"error");const status=[400,401,403,404,409,429].includes(err?.status)?err.status:503;res.status(status).json({error:status===404?"Purchase not found":status===409?"Purchase cannot be resumed. Check your purchase history.":"Payment request could not be completed."});}
   };
   const exact=(value,keys)=>value&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).sort().join(",")===[...keys].sort().join(",");
   const requireJson=req=>{if(!req.is("application/json"))throw fail(400);};
@@ -41,8 +42,8 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   app.get("/api/billing/purchases/:id",user,route(req=>service.status(req.params.id,req.user)));
   app.get("/api/billing/purchases/:id/receipt",user,async(req,res)=>{
     noStore(res);
-    try{const receipt=await service.receipt(req.params.id,req.user);res.redirect(303,receipt.url);}
-    catch(err){res.status([404,409].includes(err?.status)?err.status:503).type("text").send("Receipt unavailable. Return to purchase history and try again.");}
+    try{const receipt=await service.receipt(req.params.id,req.user);metrics.observe("receipt","success");res.redirect(303,receipt.url);}
+    catch(err){metrics.observe("receipt","error");res.status([404,409].includes(err?.status)?err.status:503).type("text").send("Receipt unavailable. Return to purchase history and try again.");}
   });
   app.post("/api/billing/purchases/:id/refresh",sameOrigin,user,json,route(async req=>{
     requireJson(req);if(!exact(req.body,[]))throw fail(400);
@@ -56,19 +57,19 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
       !/^[a-z][a-z0-9_-]{0,39}$/.test(req.body.packageId)||typeof req.body.purchaseId!=="string"||
       !uuid.test(req.body.purchaseId)||req.body.purchaseId==="00000000-0000-0000-0000-000000000000")throw fail(400);
     return service.start(req.user,req.body.packageId,req.body.purchaseId);
-  }));
+  },"checkout"));
   app.post("/api/billing/return",sameOrigin,user,json,route(async req=>{
     requireJson(req);
     if(!exact(req.body,["sessionId"]))throw fail(400);
     return service.returnStatus(req.body.sessionId,req.user);
-  }));
+  },"reconciliation"));
   // Register before any application-wide JSON parser. Signature is checked
   // over the exact raw bytes; Stripe does not send browser cookies or Origin.
   app.post("/api/stripe/webhook",express.raw({type:"application/json",limit:"256kb",inflate:false}),async(req,res)=>{
     noStore(res);
     let event;
-    try{event=verifyEvent(req.body,req.get("stripe-signature"),config.webhook);}catch{return res.sendStatus(400);}
-    try{await service.webhook(event);return res.json({received:true});}
-    catch(err){return res.sendStatus(err?.status===400?400:503);}
+    try{event=verifyEvent(req.body,req.get("stripe-signature"),config.webhook);}catch{metrics.observe("webhook","error");return res.sendStatus(400);}
+    try{const handled=await service.webhook(event);metrics.observe("webhook",handled?"success":"ignored");return res.json({received:true});}
+    catch(err){metrics.observe("webhook","error");return res.sendStatus(err?.status===400?400:503);}
   });
 }
