@@ -1,27 +1,29 @@
 // Explicitly started by the website runtime. Importing has no side effects.
-export function billingWorker({config,service,intervalMs=15000,batchSize=10,onError=()=>{}}){
+export function billingWorker({config,service,intervalMs=15000,batchSize=10,metrics,onError=()=>{}}){
   if(!["test","live"].includes(config?.mode)||typeof service?.reconcilePendingOne!=="function"||typeof service?.retryOne!=="function"||
     !Number.isSafeInteger(intervalMs)||intervalMs<1000||intervalMs>300000||
     !Number.isSafeInteger(batchSize)||batchSize<1||batchSize>50)throw Error("Invalid sandbox billing worker configuration");
   let running=false,timer=null,active=null;
   async function cycle(){
+    let healthy=true;
     for(let i=0;i<batchSize&&running;i++){
       let paid=false,pending=false;
-      try{paid=await service.retryOne();}catch{onError("credit_fulfilment");}
+      try{paid=await service.retryOne();}catch{healthy=false;onError("credit_fulfilment");}
       if(!running)break;
-      try{pending=await service.reconcilePendingOne();}catch{onError("payment_reconciliation");}
+      try{pending=await service.reconcilePendingOne();}catch{healthy=false;onError("payment_reconciliation");}
       if(!paid&&!pending)break;
     }
+    if(running)metrics?.workerCycle(healthy);
   }
   function tick(){
     if(!running||active)return;
-    active=cycle().catch(()=>{try{onError("worker_cycle");}catch{}}).finally(()=>{
+    active=cycle().catch(()=>{try{metrics?.workerCycle(false);onError("worker_cycle");}catch{}}).finally(()=>{
       active=null;
       if(running)timer=setTimeout(tick,intervalMs);
     });
   }
   return {
-    start(){if(running||active)throw Error("Billing worker already started");running=true;tick();},
-    async stop(){running=false;if(timer!==null)clearTimeout(timer);timer=null;if(active)await active;}
+    start(){if(running||active)throw Error("Billing worker already started");running=true;metrics?.workerStarted();tick();},
+    async stop(){running=false;if(timer!==null)clearTimeout(timer);timer=null;if(active)await active;metrics?.workerStopped();}
   };
 }
