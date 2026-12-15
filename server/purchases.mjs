@@ -2,7 +2,7 @@
 import {randomUUID} from "node:crypto";
 import {paidSession} from "./stripe.mjs";
 const error=(status)=>Object.assign(new Error("Purchase could not be completed"),{status});
-export function purchases(pool,stripe,config,allocate,provision,origin){
+export function purchases(pool,stripe,config,allocate,provision,origin,observe=()=>{}){
   const scope=[config.account,config.mode];
   const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
   async function owned(id,user){
@@ -147,8 +147,10 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
     if(!p)return false;
     try{
       await reconcile(p.session_id,null,p.id);
+      observe("reconciliation","success");
       await pool.query("UPDATE wefix_purchases SET reconcile_after=now()+interval '2 minutes' WHERE id=$1 AND state='pending' AND reconcile_attempts=$2",[p.id,p.reconcile_attempts]);
     }catch{
+      observe("reconciliation","retry");
       await pool.query("UPDATE wefix_purchases SET reconcile_after=now()+interval '5 minutes' WHERE id=$1 AND state='pending' AND reconcile_attempts=$2",[p.id,p.reconcile_attempts]);
     }
     return true;
@@ -175,6 +177,7 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
         !Number.isSafeInteger(charge.amount_refunded)||charge.amount_refunded<0||charge.amount_refunded>p.amount||
         typeof charge.disputed!=="boolean")throw error(409);
       if(charge.amount_refunded>0||charge.disputed){
+        observe("fulfilment","review");
         await pool.query("UPDATE wefix_purchases SET state='review',updated_at=now() WHERE id=$1 AND state='paid' AND attempts=$2",[p.id,p.attempts]);
         return true;
       }
@@ -183,7 +186,9 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
       const state=await allocate(p);
       if(!["granted","reversed"].includes(state))throw new Error("Unexpected receipt");
       await pool.query("UPDATE wefix_purchases SET state=$2,updated_at=now() WHERE id=$1 AND state='paid' AND attempts=$3",[p.id,state==="granted"?"fulfilled":"review",p.attempts]);
+      observe("fulfilment",state==="granted"?"success":"review");
     }catch{
+      observe("fulfilment","retry");
       await pool.query("UPDATE wefix_purchases SET next_attempt_at=now()+interval '5 minutes',updated_at=now() WHERE id=$1 AND state='paid' AND attempts=$2",[p.id,p.attempts]);
     }
     return true;
