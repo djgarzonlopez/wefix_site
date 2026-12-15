@@ -53,6 +53,16 @@ class ReleaseContract(unittest.TestCase):
         self.assertNotIn("MAI_WEFIX_CONTROL_URL",out["website.env"])
         self.assertNotIn("MAI_WEFIX_SERVICE_SECRET",out["website.env"])
 
+    def test_optional_gtm_runtime_configuration(self):
+        for value in ("", "GTM-KP4VPD6Z"):
+            out = release.render_config({**fixture(), "GTM_CONTAINER_ID": value})
+            self.assertIn("GTM_CONTAINER_ID=" + value + "\n", out["website.env"])
+            self.assertNotIn("GTM_CONTAINER_ID", out["observability.env"])
+            self.assertNotIn("GTM_CONTAINER_ID", out["logs.env"])
+        for value in ("wrong", "GTM-A\nBAD=1", "GTM-<script>"):
+            with self.assertRaises(release.Hold):
+                release.validate_config({**fixture(), "GTM_CONTAINER_ID": value})
+
     def test_bad_values_are_rejected_without_echoing_secrets(self):
         for k,v in [
             ("STRIPE_MODE","live"),("STRIPE_SECRET_KEY","sk_live_fixture"),

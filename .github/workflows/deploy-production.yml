@@ -126,6 +126,7 @@ jobs:
           KNOWN_HOSTS_FILE: ${{ steps.ssh.outputs.known-hosts-file }}
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ github.token }}
+          GTM_CONTAINER_ID: ${{ vars.GTM_CONTAINER_ID }}
           STRIPE_MODE: ${{ vars.STRIPE_MODE }}
           STRIPE_ACCOUNT_ID: ${{ vars.STRIPE_ACCOUNT_ID }}
           STRIPE_PUBLISHABLE_KEY: ${{ vars.STRIPE_PUBLISHABLE_KEY }}
