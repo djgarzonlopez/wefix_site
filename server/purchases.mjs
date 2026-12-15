@@ -84,6 +84,20 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
       [user.id,user.subject,...scope]);
     return result.rows.map(publicPurchase);
   }
+  async function receipt(id,user){
+    const p=await owned(id,user);
+    if(!["paid","fulfilled"].includes(p.state)||!/^pi_[A-Za-z0-9]+$/.test(p.payment_intent||""))throw error(404);
+    await stripe.account();
+    const intent=await stripe.paymentIntent(p.payment_intent),charge=intent?.latest_charge;
+    if(intent?.id!==p.payment_intent||intent.status!=="succeeded"||intent.livemode!==(config.mode==="live")||
+      intent.metadata?.wefix_purchase_id!==p.id||intent.amount_received!==p.amount||intent.currency!==p.currency||
+      !charge||charge.payment_intent!==p.payment_intent||charge.paid!==true||charge.status!=="succeeded"||
+      charge.amount!==p.amount||charge.currency!==p.currency||charge.livemode!==(config.mode==="live"))throw error(409);
+    let url;
+    try{url=new URL(charge.receipt_url);}catch{throw error(404);}
+    if(url.origin!=="https://pay.stripe.com"||url.username||url.password||!url.pathname.startsWith("/receipts/")||url.href.length>4096)throw error(404);
+    return {url:url.href};
+  }
   async function webhook(event){
     if(event.livemode!==(config.mode==="live")||(event.account&&event.account!==config.account))throw error(400);
     if(!["checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.expired"].includes(event.type))return false;
@@ -126,5 +140,5 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
     }
     return true;
   }
-  return {start,owned,status,returnStatus,history,reconcile,webhook,reconcilePendingOne,retryOne,newPurchaseId:randomUUID};
+  return {start,owned,status,returnStatus,history,receipt,reconcile,webhook,reconcilePendingOne,retryOne,newPurchaseId:randomUUID};
 }
