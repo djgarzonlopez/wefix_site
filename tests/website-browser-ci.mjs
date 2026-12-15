@@ -137,6 +137,44 @@ try {
     assert(await page.getByText("Continue securely with your Google account to view and manage your support tickets.",{exact:true}).isVisible());
     assert.deepEqual(await page.locator("header nav a").allTextContents(),headerLabels);
     assert.equal(await page.locator("a[href='mailto:support@wefix.pics']").count(),1);
+    // Exercise the shipped anonymous support continuation, including the
+    // real browser script. Intercept OAuth initiation only: no external login.
+    const reference="550e8400-e29b-41d4-a716-446655440000";
+    const ticket="/help/conversations/new";
+    const login="/sign-in?next=new-ticket";
+    const denied=await page.request.get(base+ticket+"?reference="+reference,{maxRedirects:0});
+    assert.equal(denied.status(),303);
+    assert.equal(denied.headers().location,login+"&reference="+reference);
+    assert.match(denied.headers()["cache-control"],/no-store/);
+    for(const query of ["?reference="+encodeURIComponent("https://evil.invalid"),
+                        "?reference="+reference+"&reference="+reference]){
+      const invalid=await page.request.get(base+ticket+query,{maxRedirects:0});
+      assert.equal(invalid.status(),303);
+      assert.equal(invalid.headers().location,login);
+    }
+    await page.goto(base+ticket+"?reference="+reference);
+    await page.waitForURL(base+login+"&reference="+reference);
+    assert(await page.getByText("Continue securely with your Google account to send your support ticket.",{exact:true}).isVisible());
+    const signInButton=page.getByRole("button",{name:"Continue with Google"});
+    assert.equal(await signInButton.getAttribute("data-support-reference"),reference);
+    let oauthBody;
+    await page.route(base+"/api/auth/sign-in/social",async route=>{
+      oauthBody=route.request().postDataJSON();
+      await route.fulfill({status:503,contentType:"application/json",body:"{}"});
+    });
+    await signInButton.click();
+    await page.waitForFunction(()=>document.querySelector("#auth-status").textContent.includes("unavailable"));
+    assert.equal(oauthBody.provider,"google");
+    assert.equal(oauthBody.callbackURL,ticket+"?reference="+reference);
+    assert.equal(oauthBody.errorCallbackURL,login+"&error=1&reference="+reference);
+    await page.unroute(base+"/api/auth/sign-in/social");
+    await page.goto(base+login+"&error=1&reference="+reference);
+    assert(await page.getByRole("alert").getByText("Sign-in did not complete. Please try again.").isVisible());
+    assert.equal(await page.getByRole("button",{name:"Continue with Google"}).getAttribute("data-support-reference"),reference);
+    await page.goto(base+login+"&reference="+encodeURIComponent('"><script>alert(1)</script>'));
+    assert.equal(await page.getByRole("button",{name:"Continue with Google"}).getAttribute("data-support-reference"),null);
+    assert.deepEqual(errors,[]);
+    assert.deepEqual(blocked,[]);
     await page.goto(base+"/?theme=warm");
     assert.equal(await page.locator("html").getAttribute("data-theme"),"warm");
     await page.close();
