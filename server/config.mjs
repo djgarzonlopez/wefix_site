@@ -18,3 +18,15 @@ export function validateEnvironment() {
   required("GOOGLE_CLIENT_ID"); required("GOOGLE_CLIENT_SECRET");
   if (!/^postgres(?:ql)?:\/\//.test(required("DATABASE_URL"))) throw new Error("PostgreSQL required");
 }
+
+export const releaseTag=process.env.RELEASE_TAG||"v0.0.0";
+export const releaseSha=process.env.RELEASE_SHA||"0".repeat(40);
+export const releaseIdentity=Object.freeze({
+  serviceName:"wefix-website",serviceVersion:releaseTag.slice(1),
+  releaseTag,releaseSha
+});
+export function validateReleaseIdentity() {
+  if(!/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(releaseTag)||
+     !/^[a-f0-9]{40}$/.test(releaseSha)||(isProduction&&/^0+$/.test(releaseSha)))
+    throw new Error("Invalid production release identity");
+}

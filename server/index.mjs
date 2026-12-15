@@ -6,7 +6,8 @@ import path from "node:path";
 import {Readable} from "node:stream";
 import {pipeline} from "node:stream/promises";
 import {auth,pool,identity} from "./auth.mjs";
-import {origin,required} from "./config.mjs";
+import {origin,required,releaseIdentity,validateReleaseIdentity} from "./config.mjs";
+validateReleaseIdentity();
 import {getHelp,markdown} from "./help.mjs";
 import {SupportClient,topics,admitted} from "./support.mjs";
 import {Unavailable,NotFound,validId,slugOK} from "./provider.mjs";
@@ -24,7 +25,7 @@ app.use((req,res,next)=>{
   res.set({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Permissions-Policy":"camera=(), microphone=(), geolocation=()",
     "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"});
   res.on("finish",()=>{
-    if(req.path==="/metrics"||req.path.startsWith("/metrics/")||req.path==="/healthz"||req.path==="/readyz")return;
+    if(req.path==="/metrics"||req.path.startsWith("/metrics/")||req.path==="/healthz"||req.path==="/readyz"||req.path.startsWith("/health/"))return;
     const line=telemetry.observe(group,res.statusCode,performance.now()-started,logsConfigured());
     if(line)console.log(line);
   });
@@ -148,6 +149,25 @@ app.post("/api/waitlist",sameOrigin,async(req,res)=>{
   if(req.body?.website)return res.json({ok:true});
   if(typeof req.body?.email!=="string"||req.body.email.length>254||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(req.body.email)||req.body.consent!=="on")return res.sendStatus(400);
   res.json(await engine("waitlist",null,{email:req.body.email,consent:true}));
+});
+// Local deployment readiness is independent of the processing engine, Chatwoot
+// and remote telemetry. /readyz retains the separate integration status.
+app.get("/health/live",(_req,res)=>res.json({status:"ok",...releaseIdentity}));
+app.get("/health/ready",async(req,res)=>{
+  noStore(res);
+  try{
+    await pool.query('SELECT 1 FROM "user" LIMIT 1');
+    await pool.query('SELECT 1 FROM "session" LIMIT 1');
+    await pool.query('SELECT 1 FROM "account" LIMIT 1');
+    await pool.query('SELECT 1 FROM "verification" LIMIT 1');
+  }catch{return res.status(503).json({status:"unavailable"});}
+  const id=req.get("x-request-id");
+  if(typeof id==="string"&&/^[A-Za-z0-9._:-]{8,128}$/.test(id)){
+    console.log(JSON.stringify({schemaVersion:1,timestamp:new Date().toISOString(),level:"info",
+      event:"health.ready",...releaseIdentity,environment:process.env.MAI_LOGS_ENVIRONMENT||"production",
+      requestId:id,attributes:{status:"ok"}}));
+  }
+  res.json({status:"ok",...releaseIdentity});
 });
 app.get("/healthz",(_req,res)=>res.json({status:"ok",serviceName:"wefix-website"}));
 app.get("/readyz",async(_req,res)=>{

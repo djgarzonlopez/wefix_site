@@ -13,19 +13,22 @@ services:
       interval: 5s
       retries: 20
   migrate:
-    image: wefix-website:local
-    build:
-      context: ../..
-    env_file: website.env
+    image: ${WEFIX_IMAGE:-wefix-website:local}
+    env_file: ${WEFIX_WEBSITE_ENV_FILE:-website.env}
     command: ["node","server/migrate-auth.mjs"]
     depends_on:
       db:
         condition: service_healthy
     restart: "no"
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
   website:
-    image: wefix-website:local
+    image: ${WEFIX_IMAGE:-wefix-website:local}
     restart: unless-stopped
-    env_file: website.env
+    env_file: ${WEFIX_WEBSITE_ENV_FILE:-website.env}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -37,6 +40,11 @@ services:
     security_opt: ["no-new-privileges:true"]
     pids_limit: 128
     mem_limit: 512m
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
 volumes:
   auth-db: {}
 

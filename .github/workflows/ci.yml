@@ -1,13 +1,18 @@
-name: Website CI
+name: CI
 on:
   pull_request:
   push:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    name: CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16-alpine
@@ -29,8 +34,10 @@ jobs:
       GOOGLE_CLIENT_ID: ci.apps.googleusercontent.com
       GOOGLE_CLIENT_SECRET: ci-only-not-a-real-google-client-secret
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: "22"
           cache: npm
@@ -59,3 +66,11 @@ jobs:
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://localhost:3000/metrics)" = 404
           curl -fsS -X POST -H 'Origin: http://localhost:3000' -H 'Content-Type: application/json' -d '{"provider":"google","callbackURL":"/app"}' http://localhost:3000/api/auth/sign-in/social > /tmp/wefix-google.json
           node -e 'const r=require("/tmp/wefix-google.json");const u=new URL(r.url);if(u.origin!=="https://accounts.google.com"||u.searchParams.get("redirect_uri")!=="http://localhost:3000/api/auth/callback/google")process.exit(1)'
+
+      - name: Validate release input and deployment contract
+        run: python3 -m unittest discover -s tests -p 'test_release*.py'
+      - name: Build and exercise final production image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash tests/website-compose-ci.sh
