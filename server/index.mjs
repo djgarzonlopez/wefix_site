@@ -6,7 +6,9 @@ import path from "node:path";
 import {auth,pool,identity} from "./auth.mjs";
 import {origin,required,releaseIdentity,validateReleaseIdentity} from "./config.mjs";
 validateReleaseIdentity();
-import {getHelp,markdown} from "./help.mjs";
+import {getHelp,cachedHelp,markdown} from "./help.mjs";
+import {rankSearch,searchTerms} from "../js/help-search.js";
+import {guides,guideArticles,relatedArticles,articleLinks,suggestedGuides,ticketSuggestions} from "./guidance.mjs";
 import {SupportClient,topics,admitted} from "./support.mjs";
 import {Unavailable,NotFound,validId,slugOK} from "./provider.mjs";
 import {esc,page,helpNav,signIn,contactNote,PHOTO_TOOL_URL} from "./ui.mjs";
@@ -73,12 +75,37 @@ const hidden=u=>'<input type="hidden" name="csrf" value="'+csrf(u)+'"><input typ
 const ticketPage=(title,body)=>page(title,helpNav("tickets",true)+body+contactNote(),{privatePage:true});
 const supportForm=(action,u,body)=>'<form method="post" class="stack" action="'+action+'">'+hidden(u)+body+'</form>';
 const articleCard=a=>'<article class="app-panel"><h3><a href="/help/articles/'+esc(a.slug)+'">'+esc(a.title)+'</a></h3><p>'+esc(a.description)+'</p></article>';
+function searchableCard(a,record,hidden){
+  const attrs=Object.entries({slug:record.slug,title:record.title,category:record.category,
+    description:record.description,body:record.body,position:record.position}).map(([key,value])=>' data-help-'+key+'="'+esc(value)+'"').join("");
+  return '<article class="app-panel"'+attrs+(hidden?' hidden':'')+'><p class="eyebrow">'+esc(a.categoryName)+'</p><h3><a href="/help/articles/'+esc(a.slug)+'">'+esc(a.title)+'</a></h3><p>'+esc(a.description)+'</p></article>';
+}
 app.get("/help",async(req,res)=>{
   const data=await getHelp();const q=typeof req.query.q==="string"?req.query.q.trim().slice(0,100):"";
-  const results=data.articles.filter(a=>[a.title,a.description,a.content].join(" ").toLowerCase().includes(q.toLowerCase()));
-  const content=q?'<h2>Search results</h2>'+(results.map(articleCard).join("")||"<p>No articles match your search.</p>"):
-    '<div class="help-grid">'+data.categories.map(c=>'<article class="app-panel"><h2><a href="/help/categories/'+esc(c.slug)+'">'+esc(c.name)+'</a></h2><p>'+esc(c.description)+'</p><p>'+data.articles.filter(a=>a.category===c.slug).length+' articles</p></article>').join("")+'</div>';
-  res.send(page("Help Centre",helpNav()+'<h1>How can we help?</h1><form action="/help" method="get" class="search"><label for="q">Search help articles</label><input id="q" name="q" value="'+esc(q)+'" maxlength="100"><button class="btn">Search</button></form>'+content+contactNote()));
+  const active=q.length>0, ranked=active?rankSearch(data.searchIndex,q):[];
+  const bySlug=new Map(data.articles.map(a=>[a.slug,a]));
+  const names=new Map(data.categories.map(c=>[c.slug,c.name]));
+  const matched=new Set(ranked.map(r=>r.slug));
+  const order=[...ranked,...data.searchIndex.filter(r=>!matched.has(r.slug))];
+  const browse='<section id="help-browse"'+(active?' hidden':'')+'>'+suggestedGuides(data)+'<h2>Browse by topic</h2><div class="help-grid">'+data.categories.map(c=>{
+    const count=data.articles.filter(a=>a.category===c.slug).length;
+    return '<article class="app-panel"><h3>'+(count?'<a href="/help/categories/'+esc(c.slug)+'">'+esc(c.name)+'</a>':esc(c.name))+'</h3><p>'+esc(c.description)+'</p><p>'+count+(count===1?' article':' articles')+'</p></article>';
+  }).join("")+'</div>'+(!data.articles.length?'<p role="status">There are no published articles yet. You can still contact support.</p>':'')+'</section>';
+  const content='<form action="/help" method="get" class="search" id="help-search-form" role="search"><label for="q">Search help articles</label><input id="q" name="q" type="search" value="'+esc(q)+'" maxlength="100" placeholder="Try restore, upload or credits" autocomplete="off"><div class="help-search-actions"><button class="btn">Search</button><button type="button" class="link-button" id="help-clear" hidden>Clear</button><a href="/help">Browse all articles</a></div></form>'+
+    '<p id="help-result-count" role="status" aria-live="polite">'+(active?(ranked.length===1?'1 article found':ranked.length+' articles found'):'')+'</p>'+
+    '<p id="help-no-results"'+(!active||ranked.length?' hidden':'')+'>'+(searchTerms(q).length?'No matching articles. Try different or fewer keywords, browse by topic, or contact support.':'Enter a topic such as restore, upload or credits.')+'</p>'+
+    '<section class="help-grid" id="help-results" aria-label="Search results"'+(!active?' hidden':'')+'>'+order.map(r=>{const a=bySlug.get(r.slug);return searchableCard({...a,categoryName:names.get(a.category)},r,!matched.has(r.slug));}).join("")+'</section>'+browse;
+  // No-store for user-entered queries. The browser enhancement searches the
+  // existing public cards locally; without JS the GET form still works.
+  if(active)noStore(res);
+  res.send(page("Help Centre",helpNav()+'<h1>How can we help?</h1>'+content+contactNote()));
+});
+app.get("/help/guides/:context",async(req,res)=>{
+  const context=req.params.context;
+  if(!Object.hasOwn(guides,context))throw new NotFound();
+  const data=await getHelp(),guide=guides[context],articles=guideArticles(data,context);
+  res.send(page(guide.title,helpNav()+'<p><a href="/help">All topics</a></p><h1>'+esc(guide.title)+'</h1>'+
+    (articles.length?'<h2>Suggested articles</h2><div class="help-grid">'+articles.map(articleCard).join("")+'</div>':'<p role="status">There are no published guides for this topic yet.</p><p><a href="/help">Browse all articles</a></p>')+contactNote()));
 });
 app.get("/help/categories/:slug",async(req,res)=>{
   if(!slugOK(req.params.slug))throw new NotFound();
@@ -90,7 +117,7 @@ app.get("/help/articles/:slug",async(req,res)=>{
   if(!slugOK(req.params.slug))throw new NotFound();
   const data=await getHelp(),a=data.articles.find(a=>a.slug===req.params.slug);
   if(!a)throw new NotFound();
-  res.send(page(a.title,helpNav()+'<p><a href="/help/categories/'+esc(a.category)+'">Back to category</a></p><article class="article"><h1>'+esc(a.title)+'</h1>'+markdown(a.content)+'</article>'+contactNote()));
+  res.send(page(a.title,helpNav()+'<p><a href="/help/categories/'+esc(a.category)+'">Back to category</a></p><article class="article"><h1>'+esc(a.title)+'</h1>'+markdown(a.content)+'</article>'+(relatedArticles(data,a).length?'<section class="app-panel"><h2>Related articles</h2>'+articleLinks(relatedArticles(data,a))+'</section>':'')+contactNote()));
 });
 app.get("/help/conversations",user,async(req,res)=>{
   const records=await readSupport(req,()=>new SupportClient().list(req.user));
@@ -98,7 +125,7 @@ app.get("/help/conversations",user,async(req,res)=>{
 });
 app.get("/help/conversations/new",user,(req,res)=>{
   if(!admitted())throw new Unavailable();
-  res.send(ticketPage("New ticket",'<h1>Contact support</h1><p>Do not include passwords, payment details or sensitive photos.</p>'+supportForm("/help/conversations/new",req.user,'<label for="subject">Subject</label><input id="subject" name="subject" required maxlength="120"><label for="topic">Topic</label><select id="topic" name="topic" required>'+Object.entries(topics).map(([v,l])=>'<option value="'+v+'">'+esc(l)+'</option>').join("")+'</select><label for="message">Message</label><textarea id="message" name="message" rows="7" required maxlength="4000"></textarea><button class="btn">Send ticket</button>')));
+  res.send(ticketPage("New ticket",'<h1>Contact support</h1><p>Do not include passwords, payment details or sensitive photos.</p>'+supportForm("/help/conversations/new",req.user,'<label for="subject">Subject</label><input id="subject" name="subject" required maxlength="120"><label for="topic">Topic</label><select id="topic" name="topic" required><option value="" selected disabled>Choose a topic</option>'+Object.entries(topics).map(([v,l])=>'<option value="'+v+'">'+esc(l)+'</option>').join("")+'</select>'+ticketSuggestions(cachedHelp(),topics)+'<label for="message">Message</label><textarea id="message" name="message" rows="7" required maxlength="4000"></textarea><button class="btn">Send ticket</button>')));
 });
 app.post("/help/conversations/new",user,verifyForm,async(req,res)=>{
   const subject=field(req.body.subject,3,120),message=field(req.body.message,3,4000),topic=req.body.topic;
