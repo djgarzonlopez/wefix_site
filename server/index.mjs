@@ -37,7 +37,7 @@ app.use((req,res,next)=>{
   res.locals.requestId=requestId;
   res.set("X-Request-ID",requestId);
   // Retain the incumbent public waitlist only on the marketing page.
-  const legacyWaitlist=req.path==="/"||req.path==="/index.html"?" https://djgl.lol/wefix/api/waitlist":"";
+  const legacyWaitlist=req.path==="/"||req.path==="/index.html"?" https://djgl.lol/wefix/api/waitlist https://djgl.lol/wefix/api/pricing":"";
   const analytics=analyticsPage({production:isProduction,path:req.path,search:req.originalUrl.includes("?")?"?":""},req.headers.cookie);
   res.locals.analytics=analytics;
   const gaCsp=analyticsCsp(analytics);
