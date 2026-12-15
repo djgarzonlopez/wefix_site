@@ -39,3 +39,15 @@ Record evidence using purchase references in restricted test records, not public
 ## Remaining work
 
 Separate sandbox runtime and deployment admission, DB-backed checkout limits and attempt recovery, explicit Stripe catalogue approval, webhook/worker wiring, effective CSP, real database concurrency tests, refund/dispute recovery and review resolution, and production financial/retention policy. The existing hosting-only deployment stays unchanged.
+
+## Local runnable candidate
+
+Use the separate Compose project in deploy/sandbox/compose.yaml. It binds only 127.0.0.1:3080 and uses a private, unexposed PostgreSQL service and separate named volume. Do not expose this HTTP Basic-auth runtime via a public reverse proxy or tunnel. Use Stripe CLI test-mode webhook forwarding from the local machine (stripe listen --forward-to http://localhost:3080/api/stripe/webhook); obtain its signing secret before starting the runtime. Never forward live events. Stripe CLI must be authenticated to the intended WeFix test account.
+
+Copy deploy/sandbox/sandbox.env.example to a private file outside Git, set independently generated local credentials and the actual test account/Prices. From the repository root:
+
+    docker compose --env-file "$HOME/.wefix-sandbox.env" -f deploy/sandbox/compose.yaml up --build -d
+
+Visit http://localhost:3080. The synthetic identities are alice and bob; their individual Basic passwords are the lowercase hex HMAC-SHA256 of "wefix-sandbox:alice" or "wefix-sandbox:bob" keyed by WEFIX_SANDBOX_ACCESS_TOKEN. Derive locally with a trusted tool; never paste credentials into chat or logs. Use separate browser profiles for ownership testing. The private metrics endpoint is /metrics with its separate Bearer token. The runtime validates account and Prices at startup, runs the sandbox migrations, starts the worker and stops it before closing the database. It does not import website auth or processing transport.
+
+Stop with docker compose using the same arguments and down (preserves synthetic test evidence). Add -v only when deliberately discarding the sandbox database. No production deployment files or actual Stripe configuration changes. Browser Basic-auth behavior, CLI event forwarding, runtime startup and real database concurrency are not yet verified. Local-only scope intentionally does not implement a public staging service, Google authentication or production ledger integration.
