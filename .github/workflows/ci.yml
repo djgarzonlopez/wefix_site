@@ -72,6 +72,8 @@ jobs:
           done
           curl -fsS http://localhost:3000/healthz
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://localhost:3000/api/billing/packages)" = 401
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Origin: http://localhost:3000' -H 'Content-Type: application/json' -d '{}' http://localhost:3000/api/billing/purchases/a82d84b4-9a65-4e78-b055-315b7ba5e218/cancel)" = 401
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://foreign.example.invalid' -H 'Content-Type: application/json' -d '{}' http://localhost:3000/api/billing/purchases/a82d84b4-9a65-4e78-b055-315b7ba5e218/cancel)" = 403
           test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' http://localhost:3000/api/stripe/webhook)" = 400
           test "$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' http://localhost:3000/app)" = "303 https://djgl.lol/wefix"
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://localhost:3000/help/conversations)" = 303

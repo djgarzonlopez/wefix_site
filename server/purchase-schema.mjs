@@ -29,6 +29,8 @@ export async function migratePurchases(pool){
     ALTER TABLE wefix_purchases ADD CONSTRAINT wefix_purchases_state_check CHECK (state IN ('pending','paid','fulfilled','review','expired'));
     ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS customer_identity_required boolean NOT NULL DEFAULT false;
     ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS stripe_customer_id text;
+    ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS session_tracking_required boolean NOT NULL DEFAULT false;
+    ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS session_create_started_at timestamptz;
     CREATE TABLE IF NOT EXISTS wefix_stripe_customers (
       user_id text NOT NULL,
       subject text NOT NULL,
@@ -81,6 +83,8 @@ export async function migratePurchases(pool){
     );
     CREATE INDEX IF NOT EXISTS wefix_payment_risk_purchase_idx ON wefix_payment_risk_events(purchase_id);
     CREATE INDEX IF NOT EXISTS wefix_purchases_pending_idx ON wefix_purchases(stripe_account,stripe_mode,reconcile_after) WHERE state='pending' AND session_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS wefix_purchases_unbound_idx ON wefix_purchases(stripe_account,stripe_mode,reconcile_after)
+      WHERE state='pending' AND session_id IS NULL AND stripe_customer_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS wefix_purchases_owner_idx ON wefix_purchases(user_id,created_at DESC);
     CREATE INDEX IF NOT EXISTS wefix_purchases_retry_idx ON wefix_purchases(next_attempt_at) WHERE state='paid';
   `);

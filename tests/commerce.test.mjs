@@ -114,7 +114,7 @@ test("pending reconciliation is scoped, leased and recovers a paid session",asyn
   const calls=[];
   const pool={query:async(sql,args)=>{
     calls.push({sql,args});
-    if(sql.startsWith("WITH candidate"))return {rows:[{id,session_id:p.session_id,reconcile_attempts:2}]};
+    if(sql.startsWith("WITH candidate"))return {rows:[{id,session_id:p.session_id,state:"pending",reconcile_attempts:2}]};
     if(sql.startsWith("SELECT *"))return {rows:[{...p,state:"pending"}]};
     return {rowCount:1};
   }};
@@ -132,7 +132,7 @@ test("pending reconciliation retries provider errors and rejects mismatched purc
     const calls=[];
     const pool={query:async(sql,args)=>{
       calls.push({sql,args});
-      if(sql.startsWith("WITH candidate"))return {rows:[{id,session_id:p.session_id,reconcile_attempts:3}]};
+      if(sql.startsWith("WITH candidate"))return {rows:[{id,session_id:p.session_id,state:"pending",reconcile_attempts:3}]};
       return {rowCount:1};
     }};
     const svc=purchases(pool,stripe,config,null,null,"https://wefix.pics");
@@ -219,6 +219,7 @@ test("recovery is owner scoped and permits only matching open unpaid sessions",a
     const provider={...s,status:"open",payment_status:"unpaid",client_secret:"cs_test_example_secret_example",...delta};
     let accesses=0;
     const pool={query:async(sql,args)=>{
+      if(sql.startsWith("INSERT INTO wefix_checkout_limits"))return {rowCount:1};
       if(sql.includes("user_id=$2")&&args[1]!==user.id)return {rows:[]};
       return {rows:[row]};
     }};
@@ -302,6 +303,7 @@ test("customer identity survives lost response and is reused for subsequent purc
     }
     if(sql.startsWith("SELECT * FROM wefix_stripe_customers"))return {rows:[mapping]};
     if(sql.startsWith("UPDATE wefix_stripe_customers")){mapping.customer_id=args[4];return {rowCount:1};}
+    if(sql.startsWith("UPDATE wefix_purchases SET session_create_started_at")){row.session_create_started_at=new Date();return {rowCount:1};}
     if(sql.startsWith("UPDATE wefix_purchases SET stripe_customer_id")){row.stripe_customer_id=args[1];return {rowCount:1};}
     if(sql.startsWith("SELECT * FROM wefix_purchases"))return {rows:[row]};
     if(sql.startsWith("UPDATE wefix_purchases SET session_id")){row.session_id=args[1];return {rowCount:1};}

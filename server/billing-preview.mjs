@@ -1,5 +1,6 @@
 // Shared website payment routes. Test payments never reach the remote ledger.
 import express from "express";
+import {createHash} from "node:crypto";
 import {BillingMetrics,billingExposition} from "./billing-metrics.mjs";
 import {fileURLToPath} from "node:url";
 import {readFile} from "node:fs/promises";
@@ -46,12 +47,16 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   };
   const exact=(value,keys)=>value&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).sort().join(",")===[...keys].sort().join(",");
   const requireJson=req=>{if(!req.is("application/json"))throw fail(400);};
-  app.get("/api/billing/packages",user,route(async()=>({mode:config.mode,account:config.account,packages:config.packages.map(p=>({id:p.id,credits:p.credits,amount:p.amount,currency:p.currency}))})));
+  app.get("/api/billing/packages",user,route(async req=>({mode:config.mode,account:config.account,ownerScope:createHash("sha256").update(JSON.stringify([req.user.id,req.user.subject,config.account,config.mode])).digest("hex"),packages:config.packages.map(p=>({id:p.id,credits:p.credits,amount:p.amount,currency:p.currency}))})));
   app.get("/api/billing/purchases",user,route(async req=>({items:await service.history(req.user)})));
   app.get("/api/billing/outstanding",user,route(async req=>({purchase:await service.outstanding(req.user)})));
   app.post("/api/billing/purchases/:id/recover",sameOrigin,user,json,route(async req=>{
     requireJson(req);if(!exact(req.body,[]))throw fail(400);
     return service.recover(req.params.id,req.user);
+  },"reconciliation"));
+  app.post("/api/billing/purchases/:id/cancel",sameOrigin,user,json,route(async req=>{
+    requireJson(req);if(!exact(req.body,[]))throw fail(400);
+    return service.cancel(req.params.id,req.user);
   },"reconciliation"));
   app.get("/api/billing/purchases/:id",user,route(req=>service.status(req.params.id,req.user)));
   app.get("/api/billing/purchases/:id/receipt",user,async(req,res)=>{
@@ -61,9 +66,7 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   });
   app.post("/api/billing/purchases/:id/refresh",sameOrigin,user,json,route(async req=>{
     requireJson(req);if(!exact(req.body,[]))throw fail(400);
-    const p=await service.owned(req.params.id,req.user);
-    if(p.state==="pending"&&p.session_id)await service.reconcile(p.session_id,req.user,p.id);
-    return service.status(p.id,req.user);
+    return service.recover(req.params.id,req.user);
   }));
   app.post("/api/billing/checkout",sameOrigin,user,json,route(async req=>{
     requireJson(req);
