@@ -1,6 +1,6 @@
 import {createHmac,randomUUID} from "node:crypto";
 import {Unavailable} from "./provider.mjs";
-export const operations=new Set(["dashboard","config","profile","photos","upload","orders","create-order","cancel-order","results","delete-photo","delete-result","credits","delete-photos","report","waitlist","media","health"]);
+export const operations=new Set(["dashboard","config","profile","photos","upload","orders","create-order","cancel-order","results","delete-photo","delete-result","credits","delete-photos","delete-uploads","report","waitlist","media","health"]);
 const MAX_JSON=2*1024*1024,MAX_MEDIA=128*1024*1024;
 export function engineConfigured(env=process.env) {
   try {
