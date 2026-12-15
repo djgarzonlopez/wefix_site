@@ -12,6 +12,35 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     if(!p)throw error(404);
     return p;
   }
+  async function customerFor(p,user){
+    // Legacy purchases must retain the exact original Checkout Session
+    // parameters, including when a provider create response was lost.
+    if(!p.customer_identity_required)return p;
+    if(p.stripe_customer_id)return p;
+    if(p.session_id)throw error(409);
+    await pool.query(`INSERT INTO wefix_stripe_customers(user_id,subject,stripe_account,stripe_mode,reference,email)
+      VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(user_id,stripe_account,stripe_mode) DO NOTHING`,
+      [user.id,user.subject,...scope,randomUUID(),p.email]);
+    const row=(await pool.query("SELECT * FROM wefix_stripe_customers WHERE user_id=$1 AND stripe_account=$2 AND stripe_mode=$3",[user.id,...scope])).rows[0];
+    if(!row||row.subject!==user.subject)throw error(409);
+    // Never recreate an ambiguously provisioned customer after the provider's
+    // idempotency retention window. A verified existing ID can be reused.
+    if(!row.customer_id&&Date.now()-new Date(row.created_at).getTime()>=23*3600000)throw error(409);
+    const customer=row.customer_id?await stripe.customer(row.customer_id):await stripe.createCustomer(row);
+    if(!/^cus_[A-Za-z0-9]+$/.test(customer?.id||"")||customer.deleted||
+      customer.livemode!==(config.mode==="live")||customer.metadata?.wefix_customer_ref!==row.reference||
+      (row.customer_id&&row.customer_id!==customer.id))throw error(409);
+    const saved=await pool.query("UPDATE wefix_stripe_customers SET customer_id=$5 WHERE user_id=$1 AND subject=$2 AND stripe_account=$3 AND stripe_mode=$4 AND (customer_id IS NULL OR customer_id=$5)",[user.id,user.subject,...scope,customer.id]);
+    if(saved.rowCount!==1)throw error(409);
+    const attached=await pool.query("UPDATE wefix_purchases SET stripe_customer_id=$2 WHERE id=$1 AND state='pending' AND customer_identity_required AND session_id IS NULL AND (stripe_customer_id IS NULL OR stripe_customer_id=$2)",[p.id,customer.id]);
+    if(attached.rowCount!==1){
+      // Another request may already have attached this customer and session.
+      const current=await owned(p.id,user);
+      if(current.state!=="pending"||current.stripe_customer_id!==customer.id)throw error(409);
+      return current;
+    }
+    return {...p,stripe_customer_id:customer.id};
+  }
   async function start(user,packageId,id){
     if(typeof id!=="string"||!uuid.test(id))throw error(400);
     const pkg=config.packages.find(p=>p.id===packageId);if(!pkg)throw error(400);
@@ -30,20 +59,22 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
         WHERE wefix_checkout_limits.window_start<=now()-interval '1 minute' OR wefix_checkout_limits.attempts<10
         RETURNING attempts`,[user.id,...scope]);
       if(limit.rowCount!==1)throw error(429);
-      await conn.query("INSERT INTO wefix_purchases(id,user_id,subject,email,package_id,price_id,credits,amount,currency,stripe_account,stripe_mode) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(id) DO NOTHING",
+      await conn.query("INSERT INTO wefix_purchases(id,user_id,subject,email,package_id,price_id,credits,amount,currency,stripe_account,stripe_mode,customer_identity_required) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true) ON CONFLICT(id) DO NOTHING",
       [id,user.id,user.subject,user.email,pkg.id,pkg.price,pkg.credits,pkg.amount,pkg.currency,...scope]);
       await conn.query("COMMIT");
     }catch(err){await conn.query("ROLLBACK");throw err;}finally{conn.release();}
-    const p=await owned(id,user);
+    let p=await owned(id,user);
     if(p.package_id!==pkg.id||p.price_id!==pkg.price||p.amount!==pkg.amount||p.currency!==pkg.currency||p.credits!==pkg.credits||p.state!=="pending")throw error(409);
     await stripe.account();await stripe.price(pkg);
     await provision(user);
     // Never reissue a lost create request beyond Stripe's idempotency window.
     if(!p.session_id&&Date.now()-new Date(p.created_at).getTime()>23*3600000)throw error(409);
+    p=await customerFor(p,user);
     const s=p.session_id?await stripe.session(p.session_id):await stripe.create(p,origin);
     if(!/^cs_(test|live)_[A-Za-z0-9]+$/.test(s.id||"")||!s.id.startsWith("cs_"+config.mode+"_")||
       s.client_reference_id!==p.id||s.metadata?.wefix_purchase_id!==p.id||s.mode!=="payment"||
       s.livemode!==(config.mode==="live")||s.amount_total!==p.amount||s.currency!==p.currency||
+      (p.stripe_customer_id&&s.customer!==p.stripe_customer_id)||s.payment_status!=="unpaid"||
       s.status!=="open"||typeof s.client_secret!=="string")throw error(409);
     const updated=await pool.query("UPDATE wefix_purchases SET session_id=$2,updated_at=now() WHERE id=$1 AND state='pending' AND (session_id IS NULL OR session_id=$2)",[p.id,s.id]);
     if(updated.rowCount!==1)throw error(409);
@@ -62,7 +93,7 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     if(s.id!==sessionId||p.session_id&&p.session_id!==sessionId)throw error(409);
     if(s.status==="expired"&&s.payment_status==="unpaid"){
       if(s.mode!=="payment"||s.livemode!==(config.mode==="live")||s.client_reference_id!==p.id||
-        s.amount_total!==p.amount||s.currency!==p.currency)throw error(409);
+        s.amount_total!==p.amount||s.currency!==p.currency||(p.stripe_customer_id&&s.customer!==p.stripe_customer_id))throw error(409);
       await pool.query("UPDATE wefix_purchases SET state='expired',updated_at=now() WHERE id=$1 AND state='pending' AND session_id=$2",[p.id,sessionId]);
       return false;
     }
@@ -102,7 +133,7 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     const current=await owned(id,user);
     if(current.state!=="pending")return {...publicPurchase(current),resumable:false};
     const s=await stripe.session(current.session_id);
-    const valid=s.id===current.session_id&&s.livemode===(config.mode==="live")&&s.mode==="payment"&&s.client_reference_id===current.id&&s.metadata?.wefix_purchase_id===current.id&&s.amount_total===current.amount&&s.currency===current.currency;
+    const valid=s.id===current.session_id&&s.livemode===(config.mode==="live")&&s.mode==="payment"&&s.client_reference_id===current.id&&s.metadata?.wefix_purchase_id===current.id&&s.amount_total===current.amount&&s.currency===current.currency&&(!current.stripe_customer_id||s.customer===current.stripe_customer_id);
     return {...publicPurchase(current),resumable:valid&&s.status==="open"&&s.payment_status==="unpaid"&&typeof s.client_secret==="string"};
   }
   async function history(user){
