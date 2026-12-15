@@ -210,3 +210,66 @@ test("credit fulfilment checks provider risk and current lease before dispatch",
     if(delta.amount_refunded||delta.disputed)assert.ok(calls.some(c=>c.sql.includes("state='review'")));
   }
 });
+
+test("recovery is owner scoped and permits only matching open unpaid sessions",async()=>{
+  const user={id:"customer",subject:"subject"},row={...p,user_id:user.id,package_id:"small",state:"pending",created_at:new Date().toISOString()};
+  for(const [delta,resumable] of [[{},true],[{payment_status:"paid"},false],[{amount_total:1},false],[{livemode:true},false],[{status:"complete"},false]]){
+    const provider={...s,status:"open",payment_status:"unpaid",client_secret:"cs_test_example_secret_example",...delta};
+    let accesses=0;
+    const pool={query:async(sql,args)=>{
+      if(sql.includes("user_id=$2")&&args[1]!==user.id)return {rows:[]};
+      return {rows:[row]};
+    }};
+    const svc=purchases(pool,{account:async()=>{},session:async()=>{accesses++;return provider;}},config,null,null,"https://wefix.pics");
+    await assert.rejects(svc.recover(id,{...user,id:"other"}),{status:404});
+    assert.equal(accesses,0);
+    const result=await svc.recover(id,user);
+    assert.equal(result.resumable,resumable);
+    assert.equal(result.id,id);
+    assert.equal(Object.hasOwn(result,"client_secret"),false);
+  }
+});
+test("outstanding purchase is scoped and exposes no provider secret",async()=>{
+  const user={id:"customer",subject:"subject"};
+  const pool={query:async(sql,args)=>{
+    assert.match(sql,/state IN \('pending','paid'\)/);
+    assert.deepEqual(args,[user.id,user.subject,config.account,config.mode]);
+    return {rows:[{...p,state:"pending",package_id:"small"}]};
+  }};
+  const result=await purchases(pool,{},config,null,null,"https://wefix.pics").outstanding(user);
+  assert.equal(result.id,id);
+  assert.equal(Object.hasOwn(result,"session_id"),false);
+});
+
+test("checkout budget rejects exhausted customer before contacting Stripe",async()=>{
+  const user={id:"customer",subject:"subject",email:"test@example.invalid"};
+  const calls=[];
+  const conn={query:async(sql,args)=>{
+    calls.push({sql,args});
+    if(sql.includes("wefix_checkout_limits")){
+      assert.deepEqual(args,[user.id,config.account,config.mode]);
+      assert.match(sql,/attempts<10/);
+      return {rowCount:0};
+    }
+    return {rowCount:0};
+  },release:()=>calls.push({sql:"release"})};
+  const svc=purchases({connect:async()=>conn},{account:async()=>assert.fail("rate limited request must not contact Stripe")},config,null,async()=>assert.fail("no provision"),"https://wefix.pics");
+  await assert.rejects(svc.start(user,"small",id),{status:429});
+  assert.ok(calls.some(x=>x.sql==="ROLLBACK"));
+  assert.equal(calls.at(-1).sql,"release");
+  assert.ok(!calls.some(x=>x.sql.startsWith("INSERT INTO wefix_purchases")));
+});
+test("checkout reserves purchase and commits its budget before provider requests",async()=>{
+  const user={id:"customer",subject:"subject",email:"test@example.invalid"};
+  const row={...p,user_id:user.id,package_id:"small",state:"pending",created_at:new Date().toISOString()};
+  let committed=false;
+  const conn={query:async(sql)=>{
+    if(sql==="COMMIT")committed=true;
+    return {rowCount:sql.includes("wefix_checkout_limits")?1:0};
+  },release:()=>{}};
+  const pool={connect:async()=>conn,query:async(sql)=>sql.startsWith("SELECT")?{rows:[row]}:{rowCount:1}};
+  const stripe={account:async()=>assert.equal(committed,true),price:async()=>{},session:async()=>({...s,status:"open",payment_status:"unpaid",client_secret:"cs_test_example_secret_example"})};
+  const result=await purchases(pool,stripe,config,null,async()=>{},"https://wefix.pics").start(user,"small",id);
+  assert.equal(result.id,id);
+  assert.equal(result.sessionId,p.session_id);
+});

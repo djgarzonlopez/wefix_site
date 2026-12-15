@@ -48,6 +48,11 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   const requireJson=req=>{if(!req.is("application/json"))throw fail(400);};
   app.get("/api/billing/packages",user,route(async()=>({mode:config.mode,account:config.account,packages:config.packages.map(p=>({id:p.id,credits:p.credits,amount:p.amount,currency:p.currency}))})));
   app.get("/api/billing/purchases",user,route(async req=>({items:await service.history(req.user)})));
+  app.get("/api/billing/outstanding",user,route(async req=>({purchase:await service.outstanding(req.user)})));
+  app.post("/api/billing/purchases/:id/recover",sameOrigin,user,json,route(async req=>{
+    requireJson(req);if(!exact(req.body,[]))throw fail(400);
+    return service.recover(req.params.id,req.user);
+  },"reconciliation"));
   app.get("/api/billing/purchases/:id",user,route(req=>service.status(req.params.id,req.user)));
   app.get("/api/billing/purchases/:id/receipt",user,async(req,res)=>{
     noStore(res);
