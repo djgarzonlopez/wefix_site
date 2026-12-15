@@ -17,7 +17,7 @@ export class BillingMetrics {
 }
 export async function billingSnapshot(pool,config){
   // Scope mandatory. Never count unrelated accounts or mix test/live records.
-  if(config?.mode!=="test"||!/^acct_[A-Za-z0-9]+$/.test(config.account||""))throw Error("Invalid billing metrics scope");
+  if(!["test","live"].includes(config?.mode)||!/^acct_[A-Za-z0-9]+$/.test(config.account||""))throw Error("Invalid billing metrics scope");
   const rows=(await pool.query(`
     SELECT state,count(*)::float8 AS count,
       greatest(0,coalesce(max(extract(epoch FROM now()-updated_at)),0))::float8 AS oldest_seconds
