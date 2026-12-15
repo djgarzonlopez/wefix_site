@@ -13,6 +13,15 @@ import {SupportClient,topics,admitted} from "./support.mjs";
 import {Unavailable,NotFound,validId,slugOK} from "./provider.mjs";
 import {esc,page,helpNav,signIn,contactNote,PHOTO_TOOL_URL} from "./ui.mjs";
 import {Telemetry,authorized,logsConfigured} from "./telemetry.mjs";
+import {websiteBilling,registerBillingPreview} from "./billing-preview.mjs";
+import {billingWorker} from "./billing-worker.mjs";
+import {stripeClient} from "./stripe.mjs";
+const billing=websiteBilling(pool,origin);
+// Do not accept checkout traffic until the configured account and Prices are verified.
+const provider=stripeClient(billing.config);
+await provider.account();
+for(const pkg of billing.config.packages)await provider.price(pkg);
+const worker=billingWorker({...billing,onError:()=>console.error(JSON.stringify({event:"billing_worker_error"}))});
 const root=fileURLToPath(new URL("../",import.meta.url));
 const app=express();app.disable("x-powered-by");
 app.set("trust proxy",false);
@@ -78,10 +87,12 @@ async function user(req,res,next) {
   const u=await identity(req);
   if(!u) {
     if(req.path.startsWith("/api/"))return res.status(401).json({error:"Please sign in"});
-    return res.redirect(303,"/sign-in?next=tickets");
+    return res.redirect(303,req.path.startsWith("/billing/")?"/sign-in?next=billing":"/sign-in?next=tickets");
   }
   req.user=u;next();
 }
+function sameOrigin(req,res,next){if(req.get("origin")!==origin)return res.sendStatus(403);next();}
+registerBillingPreview(app,{...billing,user,sameOrigin,noStore});
 const csrf=u=>createHmac("sha256",required("BETTER_AUTH_SECRET")).update("wefix-support-csrf-v1:"+u.sessionId).digest("hex");
 const safeEqual=(a,b)=>typeof a==="string"&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 function verifyForm(req,res,next){if(req.get("origin")!==origin||!safeEqual(req.body?.csrf,csrf(req.user)))return res.sendStatus(403);next();}
@@ -184,8 +195,9 @@ app.post("/help/conversations/:id/status",user,verifyForm,async(req,res)=>{
 });
 app.get("/sign-in",async(req,res)=>{
   noStore(res);
-  if(await identity(req))return res.redirect(303,"/help/conversations");
-  res.send(signIn(Boolean(req.query.error)));
+  const billingNext=req.query.next==="billing";
+  if(await identity(req))return res.redirect(303,billingNext?"/billing/checkout":"/help/conversations");
+  res.send(signIn(Boolean(req.query.error),billingNext));
 });
 // Preserve the incumbent customer journey. The new processing prototype
 // is deliberately not mounted in this hosting-only release.
@@ -219,10 +231,10 @@ app.get("/readyz",async(_req,res)=>{
   const tickets=admitted();
   res.status(tickets?200:503).json({status:tickets?"ok":"incomplete",serviceName:"wefix-website",processing:"incumbent",tickets:tickets?"configured":"incomplete"});
 });
-app.get("/metrics",(req,res)=>{
+app.get("/metrics",async(req,res)=>{
   noStore(res);
   if(!authorized(req,"MAI_METRICS_TOKEN")||req.url.includes("?"))return res.sendStatus(404);
-  res.type("text/plain").send(telemetry.exposition());
+  res.type("text/plain").send(telemetry.exposition()+await billing.exposition());
 });
 app.post("/metrics/events",(req,res)=>{
   noStore(res);
@@ -247,4 +259,10 @@ app.use((err,req,res,next)=>{
 });
 const server=app.listen(Number(process.env.PORT||3000),"0.0.0.0",()=>console.log(JSON.stringify({event:"ready",service:"wefix-website",product:"wefix"})));
 server.requestTimeout=60000;server.headersTimeout=15000;
-for(const signal of ["SIGTERM","SIGINT"])process.on(signal,()=>server.close(()=>pool.end().finally(()=>process.exit(0))));
+worker.start();
+let stopping=false;
+for(const signal of ["SIGTERM","SIGINT"])process.on(signal,async()=>{
+  if(stopping)return;stopping=true;
+  const closed=new Promise(resolve=>server.close(resolve));server.closeIdleConnections();
+  try{await worker.stop();await closed;await pool.end();process.exitCode=0;}catch{process.exitCode=1;}
+});
