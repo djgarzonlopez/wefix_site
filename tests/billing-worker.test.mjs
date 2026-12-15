@@ -27,3 +27,25 @@ test("worker services paid and pending queues without overlap and stops cleanly"
   release();await stopping;
   assert.deepEqual(calls,["paid","pending"]);
 });
+
+test("worker reports completed queue iteration even when no work is due",async()=>{
+  let resolveCycle;
+  const completed=new Promise(resolve=>{resolveCycle=resolve;});
+  const events=[];
+  const worker=billingWorker({config,service:{retryOne:async()=>false,reconcilePendingOne:async()=>false},
+    metrics:{workerStarted:()=>events.push("start"),workerCycle:healthy=>{events.push(healthy);resolveCycle();},workerStopped:()=>events.push("stop")}});
+  worker.start();
+  try{await completed;assert.deepEqual(events,["start",true]);}
+  finally{await worker.stop();}
+  assert.deepEqual(events,["start",true,"stop"]);
+});
+test("worker records failure while still servicing the other queue",async()=>{
+  let resolveCycle;
+  const completed=new Promise(resolve=>{resolveCycle=resolve;});
+  const errors=[],health=[];
+  const worker=billingWorker({config,service:{retryOne:async()=>{throw Error("database");},reconcilePendingOne:async()=>false},
+    onError:code=>errors.push(code),metrics:{workerStarted(){},workerStopped(){},workerCycle:healthy=>{health.push(healthy);resolveCycle();}}});
+  worker.start();
+  try{await completed;assert.deepEqual(health,[false]);assert.deepEqual(errors,["credit_fulfilment"]);}
+  finally{await worker.stop();}
+});

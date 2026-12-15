@@ -3,7 +3,15 @@ const states=["pending","paid","fulfilled","review","expired"];
 const operations=["checkout","webhook","reconciliation","fulfilment","receipt"];
 const outcomes=["success","error","retry","review","ignored"];
 export class BillingMetrics {
-  constructor(){this.counts=new Map(operations.flatMap(o=>outcomes.map(v=>[o+":"+v,0])));}
+  constructor(){this.workerStart=0;this.workerLast=0;this.workerHealthy=0;this.counts=new Map(operations.flatMap(o=>outcomes.map(v=>[o+":"+v,0])));}
+  workerStarted(){this.workerStart=Date.now()/1000;this.workerLast=0;this.workerHealthy=0;}
+  workerStopped(){this.workerStart=0;this.workerLast=0;this.workerHealthy=0;}
+  workerCycle(healthy){this.workerLast=Date.now()/1000;this.workerHealthy=healthy?1:0;}
+  workerExposition(mode){
+    if(!["test","live"].includes(mode))throw Error("Invalid billing mode");
+    const label=`{payment_mode="${mode}"}`;
+    return [["started_timestamp_seconds",this.workerStart],["last_cycle_timestamp_seconds",this.workerLast],["cycle_healthy",this.workerHealthy]].map(([name,value])=>`# TYPE wefix_billing_worker_${name} gauge\nwefix_billing_worker_${name}${label} ${value}\n`).join("");
+  }
   observe(operation,outcome){
     const key=operation+":"+outcome;
     if(this.counts.has(key))this.counts.set(key,this.counts.get(key)+1);
@@ -21,7 +29,7 @@ export async function billingSnapshot(pool,config){
   if(!["test","live"].includes(config?.mode)||!/^acct_[A-Za-z0-9]+$/.test(config.account||""))throw Error("Invalid billing metrics scope");
   const rows=(await pool.query(`
     SELECT state,count(*)::float8 AS count,
-      greatest(0,coalesce(max(extract(epoch FROM now()-updated_at)),0))::float8 AS oldest_seconds
+      greatest(0,coalesce(max(extract(epoch FROM now()-CASE WHEN state='paid' THEN coalesce(paid_verified_at,created_at) ELSE updated_at END)),0))::float8 AS oldest_seconds
     FROM wefix_purchases WHERE stripe_account=$1 AND stripe_mode=$2 GROUP BY state
   `,[config.account,config.mode])).rows;
   const out=["# TYPE wefix_billing_purchases gauge","# TYPE wefix_billing_oldest_state_seconds gauge"];
@@ -37,7 +45,7 @@ export async function billingSnapshot(pool,config){
 // Only called by an admitted billing runtime from its authenticated scrape
 // handler. Snapshot failure must not masquerade as an empty payment queue.
 export async function billingExposition(pool,config,metrics){
-  const counters=metrics.exposition(config.mode);
+  const counters=metrics.exposition(config.mode)+metrics.workerExposition(config.mode);
   const health='wefix_billing_snapshot_up{payment_mode="'+config.mode+'"} ';
   try{return counters+await billingSnapshot(pool,config)+health+"1\n";}
   catch{return counters+health+"0\n";}

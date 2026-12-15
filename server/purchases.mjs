@@ -100,7 +100,7 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     if(s.status!=="complete"||s.payment_status!=="paid")return false;
     const items=await stripe.items(sessionId);
     if(!paidSession({...p,session_id:sessionId},s,items,config.mode))throw error(409);
-    const r=await pool.query("UPDATE wefix_purchases SET session_id=$2,payment_intent=$3,state='paid',updated_at=now(),next_attempt_at=now() WHERE id=$1 AND state='pending' AND (session_id IS NULL OR session_id=$2)",[p.id,sessionId,s.payment_intent]);
+    const r=await pool.query("UPDATE wefix_purchases SET session_id=$2,payment_intent=$3,state='paid',paid_verified_at=coalesce(paid_verified_at,now()),updated_at=now(),next_attempt_at=now() WHERE id=$1 AND state='pending' AND (session_id IS NULL OR session_id=$2)",[p.id,sessionId,s.payment_intent]);
     return r.rowCount===1||["paid","fulfilled","review"].includes(p.state);
   }
   function publicPurchase(p){

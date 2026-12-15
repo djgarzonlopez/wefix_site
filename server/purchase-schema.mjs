@@ -21,6 +21,8 @@ export async function migratePurchases(pool){
       next_attempt_at timestamptz NOT NULL DEFAULT now(),
       attempts integer NOT NULL DEFAULT 0
     );
+    ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS paid_verified_at timestamptz;
+    UPDATE wefix_purchases SET paid_verified_at=created_at WHERE state='paid' AND paid_verified_at IS NULL;
     ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS reconcile_after timestamptz NOT NULL DEFAULT now();
     ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS reconcile_attempts integer NOT NULL DEFAULT 0;
     ALTER TABLE wefix_purchases DROP CONSTRAINT IF EXISTS wefix_purchases_state_check;
