@@ -1,9 +1,9 @@
 import express from "express";
-import {toNodeHandler} from "better-auth/node";
+import {toNodeHandler,fromNodeHeaders} from "better-auth/node";
 import {createHmac,timingSafeEqual,randomUUID} from "node:crypto";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
-import {auth,pool,identity} from "./auth.mjs";
+import {auth,pool,identity,nativeEmailEnabled} from "./auth.mjs";
 import {origin,required,releaseIdentity,validateReleaseIdentity} from "./config.mjs";
 validateReleaseIdentity();
 import {getHelp,cachedHelp,markdown} from "./help.mjs";
@@ -41,6 +41,34 @@ app.all("/api/auth/*splat",(req,res,next)=>{
   return authHandler(req,res);
 });
 app.use(express.urlencoded({extended:false,limit:"64kb",parameterLimit:16}));
+if(nativeEmailEnabled){
+  app.post("/api/email-signin/start",express.json({limit:"2kb"}),async(req,res)=>{
+    noStore(res);
+    if(req.get("origin")!==origin||!req.is("application/json"))return res.sendStatus(403);
+    const email=req.body?.email;
+    if(typeof email!=="string"||email.length>254||! /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return res.sendStatus(400);
+    try{await auth.api.signInMagicLink({headers:fromNodeHeaders(req.headers),body:{email:email.trim().toLowerCase(),callbackURL:"/app"}});}catch{return res.status(503).json({error:"Unable to send sign-in link. Try again later."});}
+    res.json({ok:true});
+  });
+  app.get("/sign-in/confirm",(_req,res)=>{
+    noStore(res);
+    res.sendFile(path.join(root,"server","email-confirm.html"));
+  });
+  app.post("/api/email-signin/confirm",express.json({limit:"2kb"}),async(req,res)=>{
+    noStore(res);
+    if(req.get("origin")!==origin||!req.is("application/json"))return res.sendStatus(403);
+    const token=req.body?.token;
+    if(typeof token!=="string"||! /^[A-Za-z0-9_-]{43}$/.test(token))return res.sendStatus(400);
+    try{
+      const response=await auth.api.magicLinkVerify({headers:fromNodeHeaders(req.headers),query:{token},asResponse:true});
+      if(!response.ok)return res.sendStatus(400);
+      const cookies=response.headers.getSetCookie();
+      if(!cookies.length)return res.sendStatus(400);
+      res.setHeader("Set-Cookie",cookies);
+      res.json({ok:true});
+    }catch{return res.sendStatus(400);}
+  });
+}
 // JSON is parsed only on the explicit API route, after session and origin checks.
 async function user(req,res,next) {
   noStore(res);
