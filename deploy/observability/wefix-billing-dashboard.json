@@ -145,7 +145,8 @@
           "displayMode": "list",
           "placement": "bottom"
         }
-      }
+      },
+      "description": "Age since the first locally verified paid state. For legacy outstanding purchases without a recorded verification timestamp, purchase creation is a conservative fallback. Allocation retries do not reset this age."
     },
     {
       "id": 3,
@@ -365,6 +366,84 @@
       "fieldConfig": {
         "defaults": {
           "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "Billing worker heartbeat age",
+      "description": "Seconds since the last completed paid/pending queue iteration (or worker startup). A very large value indicates missing worker instrumentation while billing metrics are present.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(time() - max by (instance,payment_mode) ({__name__=~\"wefix_billing_worker_(started_timestamp_seconds|last_cycle_timestamp_seconds)\",job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",payment_mode=\"$payment_mode\"})) or on(instance,payment_mode) (max by (instance,payment_mode) (wefix_billing_snapshot_up{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",payment_mode=\"$payment_mode\"}) * 0 + 1000000000)",
+          "legendFormat": "{{instance}} / {{payment_mode}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "title": "Billing worker cycle health",
+      "description": "1 = last queue iteration completed without an uncaught queue error; 0 = starting, stopped or queue error. Provider/credit retries handled within a queue are monitored separately.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "min by (instance,payment_mode) (wefix_billing_worker_cycle_healthy{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",payment_mode=\"$payment_mode\"})",
+          "legendFormat": "{{instance}} / {{payment_mode}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
         },
         "overrides": []
       },
