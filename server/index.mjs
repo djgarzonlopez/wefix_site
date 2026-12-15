@@ -22,8 +22,10 @@ const telemetry=new Telemetry();
 const routeGroup=p=>p.startsWith("/api/auth/")?"auth":p.startsWith("/help/conversations")?"support":p.startsWith("/help")?"help":(p.startsWith("/api/wefix/")||p.startsWith("/api/wefix-media/"))?"processing":p.startsWith("/api/waitlist")?"waitlist":p.startsWith("/app")?"app":"website";
 app.use((req,res,next)=>{
   const started=performance.now(),group=routeGroup(req.path);
+  // Retain the incumbent public waitlist only on the marketing page.
+  const legacyWaitlist=req.path==="/"||req.path==="/index.html"?" https://djgl.lol/wefix/api/waitlist":"";
   res.set({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Permissions-Policy":"camera=(), microphone=(), geolocation=()",
-    "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"});
+    "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'"+legacyWaitlist+"; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"});
   res.on("finish",()=>{
     if(req.path==="/metrics"||req.path.startsWith("/metrics/")||req.path==="/healthz"||req.path==="/readyz"||req.path.startsWith("/health/"))return;
     const line=telemetry.observe(group,res.statusCode,performance.now()-started,logsConfigured());
@@ -190,7 +192,12 @@ app.post("/metrics/events",(req,res)=>{
 });
 for(const p of ["/assets","/css","/js"]) app.use(p,express.static(path.join(root,p.slice(1)),{dotfiles:"deny",index:false,redirect:false}));
 for(const file of ["index.html","privacy.html","terms.html","acceptable-use.html","robots.txt","sitemap.xml","404.html"])app.get(file==="index.html"?"/":"/"+file,(_req,res)=>res.sendFile(path.join(root,file)));
-app.use((req,res)=>res.status(404).send(page("Not found",'<h1>Page not found</h1><p><a href="/">Return home</a></p>')));
+app.get("/index.html",(_req,res)=>res.sendFile(path.join(root,"index.html")));
+app.use((req,res)=>{
+  if((req.method==="GET"||req.method==="HEAD")&&!req.path.startsWith("/api/")&&!req.path.startsWith("/help/"))
+    return res.status(404).sendFile(path.join(root,"404.html"));
+  res.status(404).send(page("Not found",'<h1>Page not found</h1><p><a href="/">Return home</a></p>'));
+});
 app.use((err,req,res,next)=>{
   if(res.headersSent)return next(err);
   const status=err instanceof NotFound?404:err.status===413?413:[400,402,403,404,409,429].includes(err.status)?err.status:503;
