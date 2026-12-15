@@ -210,3 +210,33 @@ test("credit fulfilment checks provider risk and current lease before dispatch",
     if(delta.amount_refunded||delta.disputed)assert.ok(calls.some(c=>c.sql.includes("state='review'")));
   }
 });
+
+test("recovery is owner scoped and permits only matching open unpaid sessions",async()=>{
+  const user={id:"customer",subject:"subject"},row={...p,user_id:user.id,package_id:"small",state:"pending",created_at:new Date().toISOString()};
+  for(const [delta,resumable] of [[{},true],[{payment_status:"paid"},false],[{amount_total:1},false],[{livemode:true},false],[{status:"complete"},false]]){
+    const provider={...s,status:"open",payment_status:"unpaid",client_secret:"cs_test_example_secret_example",...delta};
+    let accesses=0;
+    const pool={query:async(sql,args)=>{
+      if(sql.includes("user_id=$2")&&args[1]!==user.id)return {rows:[]};
+      return {rows:[row]};
+    }};
+    const svc=purchases(pool,{account:async()=>{},session:async()=>{accesses++;return provider;}},config,null,null,"https://wefix.pics");
+    await assert.rejects(svc.recover(id,{...user,id:"other"}),{status:404});
+    assert.equal(accesses,0);
+    const result=await svc.recover(id,user);
+    assert.equal(result.resumable,resumable);
+    assert.equal(result.id,id);
+    assert.equal(Object.hasOwn(result,"client_secret"),false);
+  }
+});
+test("outstanding purchase is scoped and exposes no provider secret",async()=>{
+  const user={id:"customer",subject:"subject"};
+  const pool={query:async(sql,args)=>{
+    assert.match(sql,/state IN \('pending','paid'\)/);
+    assert.deepEqual(args,[user.id,user.subject,config.account,config.mode]);
+    return {rows:[{...p,state:"pending",package_id:"small"}]};
+  }};
+  const result=await purchases(pool,{},config,null,null,"https://wefix.pics").outstanding(user);
+  assert.equal(result.id,id);
+  assert.equal(Object.hasOwn(result,"session_id"),false);
+});
