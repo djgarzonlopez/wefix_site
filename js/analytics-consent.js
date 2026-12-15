@@ -46,7 +46,7 @@ export function clearAnalyticsCookies(doc) {
     doc.cookie=key+"=; Max-Age=0; Path=/; Domain=wefix.pics; Secure; SameSite=Lax";
   }
 }
-function init(win,doc) {
+export function init(win,doc) {
   const panel=doc.getElementById("analytics-consent");
   if(!panel)return;
   const settings=panel.querySelector(".analytics-settings"),options=panel.querySelector("#analytics-options");
@@ -83,14 +83,26 @@ function init(win,doc) {
   win.addEventListener("focus",reconcile);
   doc.addEventListener("visibilitychange",()=>{if(!doc.hidden)reconcile();});
   win.addEventListener("pageshow",reconcile);
+  // Detect cookie expiry/removal in a long-lived active document, too.
+  if(active)win.setInterval(reconcile,5000);
   for(const button of panel.querySelectorAll("[data-choice]")){
     button.addEventListener("click",()=>{
       const choice=button.dataset.choice;
-      doc.cookie=preferenceCookie(choice);
+      // Stop immediately on withdrawal; if saving fails, try deleting the
+      // previous grant rather than leaving an accepted cookie untouched.
       if(choice==="rejected")stop();
-      if(readPreference(doc.cookie)!==choice){
-        status.textContent="Your preference could not be saved. Analytics will not be enabled on this page.";
+      doc.cookie=preferenceCookie(choice);
+      if(choice==="rejected"&&readPreference(doc.cookie)!=="rejected"){
+        doc.cookie=preferenceName+"=; Path=/; Max-Age=0; Secure; SameSite=Lax";
+      }
+      const saved=readPreference(doc.cookie);
+      if(saved!==choice){
+        status.textContent="Your preference could not be saved. Analytics is stopped on this page. Please check your browser's cookie settings.";
         if(active)stop();
+        if(saved!==initial)channel?.postMessage("changed");
+        // If a former grant was successfully removed, reload under denied
+        // CSP. If storage remains blocked, do not reload into an old grant.
+        if(choice==="rejected"&&saved!=="accepted"&&initial==="accepted")win.location.reload();
         return;
       }
       channel?.postMessage("changed");

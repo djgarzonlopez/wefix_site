@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {analyticsPage,analyticsCsp,renderAnalytics,consentChoice} from "../server/analytics.mjs";
+import {analyticsPage,analyticsCsp,renderAnalytics,consentChoice,websiteCsp} from "../server/analytics.mjs";
 import {readPreference,preferenceCookie,preferenceName,consentState,cleanLanding,startContainer,clearAnalyticsCookies} from "../js/analytics-consent.js";
 const id="GTM-KP4VPD6Z", opts={approved:true,production:true,id};
 const accept=preferenceName+"=accepted",reject=preferenceName+"=rejected";
@@ -56,4 +56,18 @@ test("loader initializes consent before GTM and only once",()=>{
 test("withdrawal deletes only known GA cookie names",()=>{
   const writes=[];const doc={get cookie(){return "_ga=1; _ga_ABC=2; auth=3; "+accept},set cookie(v){writes.push(v)}};
   clearAnalyticsCookies(doc);assert.equal(writes.length,4);assert(writes.every(v=>/^_ga(?:_ABC)?=; Max-Age=0;/.test(v)));
+});
+
+test("privacy settings never expand CSP, even with accepted consent",()=>{
+  for(const cookie of ["",accept,reject]){
+    const page=analyticsPage({...opts,path:"/privacy.html"},cookie);
+    assert.equal(page.preferences,true);
+    assert.equal(page.containerId,"");
+    assert.equal(page.load,false);
+    assert.match(renderAnalytics("<body>policy</body>",page),/Cookie settings/);
+    assert(!websiteCsp("/privacy.html",page).includes("google"));
+  }
+  const denied=analyticsPage({...opts,approved:false,path:"/privacy.html"},accept);
+  assert.equal(denied.preferences,false);
+  assert.equal(renderAnalytics("<body>policy</body>",denied),"<body>policy</body>");
 });
