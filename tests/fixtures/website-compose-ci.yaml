@@ -1,0 +1,6 @@
+services:
+  website:
+    environment:
+      NODE_OPTIONS: --import=/ci-fixtures/help-provider.mjs
+    volumes:
+      - ${WEFIX_CI_HELP_FIXTURE:?set CI fixture}:/ci-fixtures/help-provider.mjs:ro

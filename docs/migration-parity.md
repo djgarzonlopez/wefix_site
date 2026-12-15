@@ -47,3 +47,7 @@ legal/payment flows.
   new host is accepted. Disable Pages/custom domain only after cutover
   and observation. No automatic DNS or Pages settings changes in CI or
   the deployment receiver.
+
+## Automated acceptance
+
+CI checks original HTML and JavaScript identity, static assets over HTTP, branded 404 and private-file denial, and real Chromium interactions at desktop and mobile widths. The browser intercepts the old waitlist URL to test consent, failure and success without creating real records. A CI-only fetch fixture supplies a published and draft Chatwoot article to the production container, proving the new Help Centre, search, draft denial and anonymous My Tickets redirect. It is not in the production image or deployed configuration. Mock-provider tests do not establish live legacy app availability, real waitlist delivery, OAuth or actual Chatwoot permissions.

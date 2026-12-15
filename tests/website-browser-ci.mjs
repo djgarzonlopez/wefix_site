@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import {createRequire} from "node:module";
+const require=createRequire(process.env.WEFIX_BROWSER_PACKAGE);
+const {chromium}=require("playwright");
+const base="http://127.0.0.1:8082";
+const waitlist="https://djgl.lol/wefix/api/waitlist";
+const browser=await chromium.launch({headless:true});
+try {
+  for(const viewport of [{width:1440,height:1000},{width:390,height:844}]){
+    const page=await browser.newPage({viewport,reducedMotion:"reduce"});
+    const errors=[];
+    page.on("pageerror",error=>errors.push(String(error)));
+    const blocked=[];
+    page.on("console",message=>{if(message.text().includes("Content Security Policy"))blocked.push(message.text());});
+    let submissions=0;
+    let fail=false;
+    await page.route(waitlist,async route=>{
+      const req=route.request();
+      assert.equal(req.method(),"POST");
+      assert.match(req.headers()["content-type"],/multipart\/form-data/);
+      assert.match(req.postData(),/parity@example\.invalid/);
+      assert.match(req.postData(),/name="consent"/);
+      submissions++;
+      await route.fulfill({status:fail?503:200,headers:{"access-control-allow-origin":base},contentType:"application/json",body:JSON.stringify({ok:!fail})});
+    });
+    const assetErrors=[];
+    page.on("response",response=>{if(response.url().startsWith(base+"/")&&/\/(?:assets|css|js)\//.test(response.url())&&response.status()>=400)assetErrors.push(response.url());});
+    await page.goto(base+"/",{waitUntil:"networkidle"});
+    assert.equal(await page.title(),"WeFix: upscale small photos, restore old ones");
+    assert.equal(await page.locator(".compare input[type=range]").count(),6);
+    assert.equal(await page.locator("#examples .example").count(),4);
+    assert.equal(await page.locator("#tab-upscale").getAttribute("aria-selected"),"true");
+    assert(await page.locator('header a[href="/help"]').isVisible());
+    assert.equal(await page.locator("[data-app-link]").first().getAttribute("href"),"https://djgl.lol/wefix");
+    await page.locator("#tab-restore").click();
+    assert(await page.locator("#panel-restore").isVisible());
+    assert.equal(await page.locator("#tab-restore").getAttribute("aria-selected"),"true");
+    await page.locator("#panel-restore input").evaluate(el=>{el.value="67";el.dispatchEvent(new Event("input",{bubbles:true}));});
+    assert.equal(await page.locator("#panel-restore .compare").evaluate(el=>el.style.getPropertyValue("--pos")),"67%");
+    await page.locator("#tab-restore").focus();
+    await page.keyboard.press("ArrowLeft");
+    assert(await page.locator("#panel-upscale").isVisible());
+    await page.locator("#examples .example").last().scrollIntoViewIfNeeded();
+    for(const slider of await page.locator("#examples input[type=range]").all()){
+      await slider.evaluate(el=>{el.value="25";el.dispatchEvent(new Event("input",{bubbles:true}));});
+    }
+    assert.equal(await page.locator("#examples .compare").evaluateAll(els=>els.every(el=>el.style.getPropertyValue("--pos")==="25%")),true);
+    await page.locator("#faq details").first().locator("summary").click();
+    assert.equal(await page.locator("#faq details").first().getAttribute("open"),"");
+    const dimensions=await page.evaluate(()=>({w:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));
+    assert(dimensions.scroll<=dimensions.w+1,"Unexpected horizontal overflow");
+    await page.locator("#wl-email").fill("parity@example.invalid");
+    await page.locator("#waitlist-form button").click();
+    await page.waitForFunction(()=>document.querySelector(".wl-status").textContent.includes("Tick the box"));
+    assert.equal(submissions,0);
+    await page.locator("#waitlist-form input[name=consent]").check();
+    fail=true;
+    await page.locator("#waitlist-form button").click();
+    await page.waitForFunction(()=>document.querySelector(".wl-status").textContent.includes("didn't go through"));
+    fail=false;
+    await page.locator("#waitlist-form button").click();
+    await page.waitForFunction(()=>document.querySelector(".wl-status").textContent.includes("You're on the list"));
+    assert.equal(submissions,2);
+    assert.equal(await page.locator("#wl-email").inputValue(),"");
+    assert.deepEqual(errors,[]);
+    assert.deepEqual(blocked,[]);
+    assert.deepEqual(assetErrors,[]);
+    await page.locator('header a[href="/help"]').click();
+    await page.waitForURL(base+"/help");
+    assert(await page.getByRole("heading",{name:"How can we help?"}).isVisible());
+    await page.getByRole("link",{name:"Getting started",exact:true}).click();
+    await page.getByRole("link",{name:"A fixture help article",exact:true}).click();
+    assert(await page.getByText("This is a published fixture.").isVisible());
+    assert.equal((await page.request.get(base+"/help/articles/wefix-ci-draft")).status(),404);
+    await page.goto(base+"/help?q=fixture");
+    assert(await page.getByRole("link",{name:"A fixture help article",exact:true}).isVisible());
+    assert.equal(await page.getByText("Private draft fixture").count(),0);
+    await page.getByRole("link",{name:"My Tickets",exact:true}).first().click();
+    await page.waitForURL("**/sign-in?next=tickets");
+    assert(await page.getByRole("button",{name:"Continue with Google"}).isVisible());
+    await page.goto(base+"/?theme=warm");
+    assert.equal(await page.locator("html").getAttribute("data-theme"),"warm");
+    await page.close();
+  }
+  console.log("WEFIX_MARKETING_AND_HELP_BROWSER_PARITY=PASS");
+}finally{await browser.close();}
