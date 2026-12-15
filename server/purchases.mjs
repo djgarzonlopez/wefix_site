@@ -39,16 +39,23 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
     if(updated.rowCount!==1)throw error(409);
     return {id:p.id,sessionId:s.id,clientSecret:s.client_secret,publishableKey:config.publishable,amount:p.amount,currency:p.currency,credits:p.credits};
   }
-  async function reconcile(sessionId,owner=null){
+  async function reconcile(sessionId,owner=null,expectedId=null){
     if(typeof sessionId!=="string"||!/^cs_(test|live)_[A-Za-z0-9]+$/.test(sessionId))throw error(400);
     await stripe.account();
     const s=await stripe.session(sessionId);
     const id=s.metadata?.wefix_purchase_id;
     if(typeof id!=="string"||!uuid.test(id))return false;
+    if(expectedId!==null&&id!==expectedId)throw error(409);
     const p=(await pool.query("SELECT * FROM wefix_purchases WHERE id=$1 AND stripe_account=$2 AND stripe_mode=$3",[id,...scope])).rows[0];
     if(!p)return false;
     if(owner&&(p.user_id!==owner.id||p.subject!==owner.subject))throw error(404);
-    if(p.session_id&&p.session_id!==sessionId)throw error(409);
+    if(s.id!==sessionId||p.session_id&&p.session_id!==sessionId)throw error(409);
+    if(s.status==="expired"&&s.payment_status==="unpaid"){
+      if(s.mode!=="payment"||s.livemode!==(config.mode==="live")||s.client_reference_id!==p.id||
+        s.amount_total!==p.amount||s.currency!==p.currency)throw error(409);
+      await pool.query("UPDATE wefix_purchases SET state='expired',updated_at=now() WHERE id=$1 AND state='pending' AND session_id=$2",[p.id,sessionId]);
+      return false;
+    }
     if(s.status!=="complete"||s.payment_status!=="paid")return false;
     const items=await stripe.items(sessionId);
     if(!paidSession({...p,session_id:sessionId},s,items,config.mode))throw error(409);
@@ -79,8 +86,27 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
   }
   async function webhook(event){
     if(event.livemode!==(config.mode==="live")||(event.account&&event.account!==config.account))throw error(400);
-    if(!["checkout.session.completed","checkout.session.async_payment_succeeded"].includes(event.type))return false;
+    if(!["checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.expired"].includes(event.type))return false;
     return reconcile(event.data.object.id);
+  }
+  async function reconcilePendingOne(){
+    // Never create a checkout in the background. Only recover sessions
+    // already persisted by checkout creation; lost-create cases remain
+    // recoverable through the original idempotency key or signed webhook.
+    const p=(await pool.query(`WITH candidate AS (
+      SELECT id FROM wefix_purchases WHERE state='pending' AND session_id IS NOT NULL
+        AND stripe_account=$1 AND stripe_mode=$2 AND reconcile_after<=now()
+      ORDER BY reconcile_after,id FOR UPDATE SKIP LOCKED LIMIT 1
+    ) UPDATE wefix_purchases p SET reconcile_after=now()+interval '2 minutes',reconcile_attempts=reconcile_attempts+1
+      FROM candidate WHERE p.id=candidate.id RETURNING p.id,p.session_id,p.reconcile_attempts`,scope)).rows[0];
+    if(!p)return false;
+    try{
+      await reconcile(p.session_id,null,p.id);
+      await pool.query("UPDATE wefix_purchases SET reconcile_after=now()+interval '2 minutes' WHERE id=$1 AND state='pending' AND reconcile_attempts=$2",[p.id,p.reconcile_attempts]);
+    }catch{
+      await pool.query("UPDATE wefix_purchases SET reconcile_after=now()+interval '5 minutes' WHERE id=$1 AND state='pending' AND reconcile_attempts=$2",[p.id,p.reconcile_attempts]);
+    }
+    return true;
   }
   async function retryOne(){
     // Durable lease; a crash or expired lease can cause another delivery, but
@@ -94,11 +120,11 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
     try{
       const state=await allocate(p);
       if(!["granted","reversed"].includes(state))throw new Error("Unexpected receipt");
-      await pool.query("UPDATE wefix_purchases SET state=$2,updated_at=now() WHERE id=$1 AND state='paid'",[p.id,state==="granted"?"fulfilled":"review"]);
+      await pool.query("UPDATE wefix_purchases SET state=$2,updated_at=now() WHERE id=$1 AND state='paid' AND attempts=$3",[p.id,state==="granted"?"fulfilled":"review",p.attempts]);
     }catch{
       await pool.query("UPDATE wefix_purchases SET next_attempt_at=now()+interval '5 minutes',updated_at=now() WHERE id=$1 AND state='paid' AND attempts=$2",[p.id,p.attempts]);
     }
     return true;
   }
-  return {start,owned,status,returnStatus,history,reconcile,webhook,retryOne,newPurchaseId:randomUUID};
+  return {start,owned,status,returnStatus,history,reconcile,webhook,reconcilePendingOne,retryOne,newPurchaseId:randomUUID};
 }

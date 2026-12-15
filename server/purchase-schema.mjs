@@ -21,6 +21,11 @@ export async function migratePurchases(pool){
       next_attempt_at timestamptz NOT NULL DEFAULT now(),
       attempts integer NOT NULL DEFAULT 0
     );
+    ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS reconcile_after timestamptz NOT NULL DEFAULT now();
+    ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS reconcile_attempts integer NOT NULL DEFAULT 0;
+    ALTER TABLE wefix_purchases DROP CONSTRAINT IF EXISTS wefix_purchases_state_check;
+    ALTER TABLE wefix_purchases ADD CONSTRAINT wefix_purchases_state_check CHECK (state IN ('pending','paid','fulfilled','review','expired'));
+    CREATE INDEX IF NOT EXISTS wefix_purchases_pending_idx ON wefix_purchases(stripe_account,stripe_mode,reconcile_after) WHERE state='pending' AND session_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS wefix_purchases_owner_idx ON wefix_purchases(user_id,created_at DESC);
     CREATE INDEX IF NOT EXISTS wefix_purchases_retry_idx ON wefix_purchases(next_attempt_at) WHERE state='paid';
   `);
