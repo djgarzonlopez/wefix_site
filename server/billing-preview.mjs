@@ -5,18 +5,16 @@ import {BillingMetrics,billingExposition} from "./billing-metrics.mjs";
 import {fileURLToPath} from "node:url";
 import {paymentConfig,stripeClient,verifyEvent} from "./stripe.mjs";
 import {purchases} from "./purchases.mjs";
-import {allocateCredits} from "./credit-allocation.mjs";
-import {engine,engineConfigured} from "./engine.mjs";
+import {sandboxCredits} from "./sandbox-credit-ledger.mjs";
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const fail=status=>Object.assign(new Error("Payment service unavailable"),{status});
 export function billingCandidate(pool,origin,env=process.env,fetchImpl=fetch){
   const config=paymentConfig(env);
-  // This candidate cannot accept live payments.
-  if(config.mode!=="test"||!engineConfigured(env)||! /^[!-~]{48,512}$/.test(env.MAI_WEFIX_CREDIT_SECRET||"")||
-    env.MAI_WEFIX_CREDIT_SECRET===env.MAI_WEFIX_SERVICE_SECRET)throw fail(503);
+  // Sandbox checkout has no transport to the production credit ledger.
+  if(config.mode!=="test")throw fail(503);
   const stripe=stripeClient(config,fetchImpl),metrics=new BillingMetrics();
-  const service=purchases(pool,stripe,config,p=>allocateCredits(p,env,fetchImpl),
-    async u=>{const profile=await engine("profile",u,{},env,fetchImpl);if(!Number.isSafeInteger(profile.credits))throw fail(503);},origin,(operation,outcome)=>metrics.observe(operation,outcome));
+  const service=purchases(pool,stripe,config,sandboxCredits(pool,config),
+    async u=>{if(typeof u.id!=="string"||!u.id||typeof u.subject!=="string"||!u.subject)throw fail(403);},origin,(operation,outcome)=>metrics.observe(operation,outcome));
   return {config,service,metrics,exposition:()=>billingExposition(pool,config,metrics)};
 }
 export function registerBillingPreview(app,{user,sameOrigin,noStore,config,service,metrics=new BillingMetrics()}){
