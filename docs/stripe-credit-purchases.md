@@ -47,3 +47,7 @@ Signed charge.refunded, refund.created/updated/failed and charge.dispute.created
 ## Payment observability candidate
 
 The billing candidate exposes an aggregate-only metrics provider for explicit composition into the existing authenticated /metrics endpoint at sandbox activation. No billing scrape query is run in the current hosting-only runtime. Fixed operation/outcome/state labels, account/mode-scoped counts and oldest updated-state age, and explicit snapshot health prevent customer identifiers and false empty-queue readings. Alloy allowlist and sample budget include these metrics. Versioned dashboard JSON and alert specification are in deploy/observability; no Grafana rules are active. Worker liveness, age since original verified payment, independent refund recovery, query performance and actual collector/PromQL acceptance remain outstanding. Snapshot query must be bounded within scrape timeout before mounting.
+
+## Sandbox isolation supersedes earlier remote allocation wiring
+
+The test-mode billingCandidate now uses sandboxCredits exclusively, with no imports of the remote processing or credit-allocation transport. Its separate synthetic receipt schema is migrated explicitly in a disposable sandbox database, not by the production auth migration. The existing remote allocator is retained for separately reviewed future integration; no real balance changes occur through this candidate. See docs/stripe-sandbox-uat.md for admission requirements and unexecuted acceptance matrix. Separate runtime and deployment wiring remain outstanding.
