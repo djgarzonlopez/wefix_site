@@ -278,8 +278,22 @@ function renderUploads() {
     });
     g.append(el("li", { className: "tile" }, use, x));
   });
-  $("#ups-empty").hidden = PHOTOS.size > 0; $("#ups-clear").hidden = true;
+  $("#ups-empty").hidden = PHOTOS.size > 0; $("#ups-clear").hidden = PHOTOS.size === 0;
 }
+$("#ups-clear").addEventListener("click", async () => {
+  const button=$("#ups-clear");
+  if(button.disabled)return;
+  button.disabled=true;
+  try {
+    if(!await confirmDlg({title:"Delete all uploads?",text:"This deletes your original uploads. Fixed photos are kept.",ok:"Delete all"}))return;
+    await api("delete-uploads");
+    PHOTOS.clear(); SEL=null;
+    $("#pick-img").removeAttribute("src"); $("#pick-img").hidden=true; $("#pick-empty").hidden=false;
+    updateGo(); renderRecent();
+  } catch(err) {
+    if(err.status!==401)alert(err.status===409?"Wait for active jobs or cancel them first.":"Unable to delete uploads. Please try again.");
+  } finally {button.disabled=false;}
+});
 let VIEWING = null;
 function view(a) {
   VIEWING = a;

@@ -18,5 +18,6 @@ test("ported tool preserves all processing choices and same-origin assets",()=>{
 test("migration remains unmounted and destructive incomplete operations disabled",()=>{
   assert.doesNotMatch(read("server/index.mjs"),/registerProcessingPreview/);
   assert.match(read("server/photo-tool.html"),/id="del-account"[^>]*disabled/);
-  assert.match(read("server/photo-tool.html"),/id="ups-clear"[^>]*disabled/);
+  assert.doesNotMatch(read("server/photo-tool.html"),/id="ups-clear"[^>]*disabled/);
+  assert.match(read("js/photo-tool.js"),/api\("delete-uploads"\)/);
 });
