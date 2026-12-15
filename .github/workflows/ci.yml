@@ -68,7 +68,16 @@ jobs:
           node -e 'const r=require("/tmp/wefix-google.json");const u=new URL(r.url);if(u.origin!=="https://accounts.google.com"||u.searchParams.get("redirect_uri")!=="http://localhost:3000/api/auth/callback/google")process.exit(1)'
 
       - name: Validate release input and deployment contract
-        run: python3 -m unittest discover -s tests -p 'test_release*.py'
+        run: |
+          python3 -m unittest discover -s tests -p 'test_release*.py'
+          python3 -m unittest discover -s tests -p 'test_migration_parity.py'
+      - name: Prepare disposable browser test tooling
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/wefix-browser"
+          npm install --prefix "$RUNNER_TEMP/wefix-browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.58.2
+          node "$RUNNER_TEMP/wefix-browser/node_modules/playwright/cli.js" install --with-deps chromium
+          echo "WEFIX_BROWSER_PACKAGE=$RUNNER_TEMP/wefix-browser/package.json" >> "$GITHUB_ENV"
       - name: Build and exercise final production image
         shell: bash
         run: |

@@ -165,3 +165,7 @@ acceptance, approved policy/retention and published content, waitlist
 continuity, and existing sites after ingress activation. Keep publication,
 DNS and provider cutovers separate and record their evidence in FIX-50,
 FIX-54, FIX-56 and the relevant product launch tickets.
+
+## Hosting-only parity
+
+See [migration parity](migration-parity.md) for the incumbent landing-page contract and independent processing cutover. The original CTA and waitlist endpoints are deliberately retained for this migration. Do not activate the control bridge solely for the hosting change.
