@@ -52,6 +52,7 @@ export function stripeClient(config,fetchImpl=fetch){
       "payment_intent_data[metadata][wefix_purchase_id]":p.id,
       return_url:origin+"/billing/return?session_id={CHECKOUT_SESSION_ID}"}}),
     session:id=>request("/checkout/sessions/"+encodeURIComponent(id)),
+    paymentIntent:id=>request("/payment_intents/"+encodeURIComponent(id),{params:{"expand[0]":"latest_charge"}}),
     items:id=>request("/checkout/sessions/"+encodeURIComponent(id)+"/line_items",{params:{limit:2}})
   };
 }

@@ -28,6 +28,7 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   };
   app.get("/billing/checkout",user,checkoutPage);
   app.get("/billing/return",user,checkoutPage);
+  app.get("/billing/history",user,(_req,res)=>{noStore(res);res.sendFile(fileURLToPath(new URL("./purchase-history.html",import.meta.url)));});
   const json=express.json({limit:"4kb",strict:true});
   const route=fn=>async(req,res)=>{
     noStore(res);
@@ -38,6 +39,17 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   app.get("/api/billing/packages",user,route(async()=>({mode:"test",packages:config.packages.map(p=>({id:p.id,credits:p.credits,amount:p.amount,currency:p.currency}))})));
   app.get("/api/billing/purchases",user,route(async req=>({items:await service.history(req.user)})));
   app.get("/api/billing/purchases/:id",user,route(req=>service.status(req.params.id,req.user)));
+  app.get("/api/billing/purchases/:id/receipt",user,async(req,res)=>{
+    noStore(res);
+    try{const receipt=await service.receipt(req.params.id,req.user);res.redirect(303,receipt.url);}
+    catch(err){res.status([404,409].includes(err?.status)?err.status:503).type("text").send("Receipt unavailable. Return to purchase history and try again.");}
+  });
+  app.post("/api/billing/purchases/:id/refresh",sameOrigin,user,json,route(async req=>{
+    requireJson(req);if(!exact(req.body,[]))throw fail(400);
+    const p=await service.owned(req.params.id,req.user);
+    if(p.state==="pending"&&p.session_id)await service.reconcile(p.session_id,req.user,p.id);
+    return service.status(p.id,req.user);
+  }));
   app.post("/api/billing/checkout",sameOrigin,user,json,route(async req=>{
     requireJson(req);
     if(!exact(req.body,["packageId","purchaseId"])||typeof req.body.packageId!=="string"||
