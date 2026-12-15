@@ -7,7 +7,7 @@ import {pipeline} from "node:stream/promises";
 import {engine,engineMedia,engineMigration,operations} from "./engine.mjs";
 import {fileURLToPath} from "node:url";
 import {readFile} from "node:fs/promises";
-export function registerProcessingPreview(app,{user,sameOrigin,noStore,nativeEmailEnabled=false}) {
+export function registerProcessingPreview(app,{user,sameOrigin,noStore,nativeEmailEnabled=false,accountMigrationEnabled=false}) {
   app.get("/app",async(_req,res)=>{
     noStore(res);
     const html=await readFile(fileURLToPath(new URL("./photo-tool.html",import.meta.url)),"utf8");
@@ -18,7 +18,7 @@ export function registerProcessingPreview(app,{user,sameOrigin,noStore,nativeEma
     const profile=await engine("profile",req.user,{});
     res.json({credits:profile.credits,email:req.user.email});
   });
-  for(const action of ["start","confirm"]){
+  if(accountMigrationEnabled)for(const action of ["start","confirm"]){
     app.post("/api/account/migration/"+action,sameOrigin,user,express.json({limit:"2kb"}),async(req,res)=>{
       if(!req.is("application/json")||!req.body||typeof req.body!=="object"||Array.isArray(req.body))return res.sendStatus(400);
       const keys=Object.keys(req.body);
