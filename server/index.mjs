@@ -117,7 +117,8 @@ app.get("/help/articles/:slug",async(req,res)=>{
   if(!slugOK(req.params.slug))throw new NotFound();
   const data=await getHelp(),a=data.articles.find(a=>a.slug===req.params.slug);
   if(!a)throw new NotFound();
-  res.send(page(a.title,helpNav()+'<p><a href="/help/categories/'+esc(a.category)+'">Back to category</a></p><article class="article"><h1>'+esc(a.title)+'</h1>'+markdown(a.content)+'</article>'+(relatedArticles(data,a).length?'<section class="app-panel"><h2>Related articles</h2>'+articleLinks(relatedArticles(data,a))+'</section>':'')+contactNote()));
+  const related=relatedArticles(data,a);
+  res.send(page(a.title,helpNav()+'<p><a href="/help/categories/'+esc(a.category)+'">Back to category</a></p><article class="article"><h1>'+esc(a.title)+'</h1>'+markdown(a.content)+'</article>'+(related.length?'<section class="app-panel"><h2>Related articles</h2>'+articleLinks(related)+'</section>':'')+contactNote()));
 });
 app.get("/help/conversations",user,async(req,res)=>{
   const records=await readSupport(req,()=>new SupportClient().list(req.user));

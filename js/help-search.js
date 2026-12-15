@@ -1,6 +1,6 @@
 // Deterministic local search of published guidance. No remote search, AI
 // service, telemetry or access to support subject/message fields.
-const stop=new Set("a an and are as at be been but by can could did do does for from had has have how i in is it its me my of on or our please s should t that the their them this to was were what when where which who why will with won would you your".split(" "));
+const stop=new Set("a an and are as at be been but by can could did do does for from had has have how i in is it its me my of on or our please s should t that the their them this to was were what when where which who why will with won would you your cant cannot wont dont doesnt didnt isnt arent havent hasnt wasnt werent couldnt wouldnt shouldnt im ive youre unable not".split(" "));
 const aliases=new Map();
 for(const group of [
   ["signin","login","logon"],
