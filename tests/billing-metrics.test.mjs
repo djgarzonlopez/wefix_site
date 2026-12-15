@@ -36,3 +36,20 @@ test("collector admits all existing and billing metric samples within bounded li
   }
   assert.ok(samples.length<Number(alloy.match(/sample_limit = (\d+)/)[1]));
 });
+
+test("worker health distinguishes startup, completed failure and successful cycle",()=>{
+  const metrics=new BillingMetrics();
+  assert.match(metrics.workerExposition("test"),/last_cycle_timestamp_seconds\{payment_mode="test"\} 0/);
+  metrics.workerStarted();
+  assert.ok(metrics.workerStart>0);
+  assert.equal(metrics.workerLast,0);
+  metrics.workerCycle(false);
+  assert.ok(metrics.workerLast>=metrics.workerStart);
+  assert.equal(metrics.workerHealthy,0);
+  metrics.workerCycle(true);
+  assert.match(metrics.workerExposition("live"),/cycle_healthy\{payment_mode="live"\} 1/);
+  assert.throws(()=>metrics.workerExposition("arbitrary"));
+  metrics.workerStopped();
+  assert.equal(metrics.workerStart,0);
+  assert.equal(metrics.workerLast,0);
+});
