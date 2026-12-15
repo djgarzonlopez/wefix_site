@@ -273,3 +273,51 @@ test("checkout reserves purchase and commits its budget before provider requests
   assert.equal(result.id,id);
   assert.equal(result.sessionId,p.session_id);
 });
+
+test("persistent customer uses stable provider key and checkout binds customer without email override",async()=>{
+  const calls=[],customer={id:"cus_example",livemode:false,metadata:{wefix_customer_ref:id}};
+  const stripe=stripeClient(config,async(url,opt)=>{calls.push({url,opt});return Response.json(url.endsWith("/customers")?customer:s);});
+  await stripe.createCustomer({reference:id,email:p.email});
+  await stripe.createCustomer({reference:id,email:p.email});
+  await stripe.create({...p,stripe_customer_id:customer.id},"https://wefix.pics");
+  assert.equal(calls[0].opt.headers["Idempotency-Key"],"wefix-customer-"+id);
+  assert.equal(calls[1].opt.headers["Idempotency-Key"],calls[0].opt.headers["Idempotency-Key"]);
+  assert.equal(calls[0].opt.body.get("metadata[wefix_customer_ref]"),id);
+  assert.equal(calls[2].opt.body.get("customer"),customer.id);
+  assert.equal(calls[2].opt.body.has("customer_email"),false);
+  assert.equal(paidSession({...p,stripe_customer_id:customer.id},{...s,customer:customer.id},items,"test"),true);
+  assert.equal(paidSession({...p,stripe_customer_id:customer.id},{...s,customer:"cus_other"},items,"test"),false);
+});
+test("customer identity survives lost response and is reused for subsequent purchases",async()=>{
+  const user={id:"customer",subject:"subject",email:p.email};
+  let row={...p,user_id:user.id,package_id:"small",state:"pending",customer_identity_required:true,session_id:null,created_at:new Date().toISOString()};
+  let mapping,creates=0,reads=0,checkoutCreates=0;
+  const conn={query:async(sql)=>({rowCount:sql.includes("wefix_checkout_limits")?1:0}),release:()=>{}};
+  const pool={connect:async()=>conn,query:async(sql,args)=>{
+    if(sql.startsWith("INSERT INTO wefix_stripe_customers")){
+      mapping??={user_id:args[0],subject:args[1],reference:args[4],email:args[5],created_at:new Date().toISOString(),customer_id:null};
+      return {rowCount:1};
+    }
+    if(sql.startsWith("SELECT * FROM wefix_stripe_customers"))return {rows:[mapping]};
+    if(sql.startsWith("UPDATE wefix_stripe_customers")){mapping.customer_id=args[4];return {rowCount:1};}
+    if(sql.startsWith("UPDATE wefix_purchases SET stripe_customer_id")){row.stripe_customer_id=args[1];return {rowCount:1};}
+    if(sql.startsWith("SELECT * FROM wefix_purchases"))return {rows:[row]};
+    if(sql.startsWith("UPDATE wefix_purchases SET session_id")){row.session_id=args[1];return {rowCount:1};}
+    throw Error("Unexpected query: "+sql);
+  }};
+  let firstReference;
+  const providerCustomer=()=>({id:"cus_example",livemode:false,metadata:{wefix_customer_ref:mapping.reference}});
+  const stripe={account:async()=>{},price:async()=>{},
+    createCustomer:async m=>{creates++;firstReference??=m.reference;assert.equal(m.reference,firstReference);if(creates===1)throw Error("lost");return providerCustomer();},
+    customer:async()=>{reads++;return providerCustomer();},
+    create:async purchase=>{checkoutCreates++;assert.equal(purchase.stripe_customer_id,"cus_example");return {...s,id:"cs_test_session"+checkoutCreates,client_reference_id:purchase.id,metadata:{wefix_purchase_id:purchase.id},customer:"cus_example",status:"open",payment_status:"unpaid",client_secret:"cs_test_example_secret_example"};}
+  };
+  const svc=purchases(pool,stripe,config,null,async()=>{},"https://wefix.pics");
+  await assert.rejects(svc.start(user,"small",id));
+  assert.equal(checkoutCreates,0);
+  assert.equal((await svc.start(user,"small",id)).sessionId,"cs_test_session1");
+  const next="efc9c010-99a2-4c09-9da2-160a49f409a1";
+  row={...row,id:next,session_id:null,stripe_customer_id:null};
+  assert.equal((await svc.start(user,"small",next)).sessionId,"cs_test_session2");
+  assert.equal(creates,2);assert.equal(reads,1);
+});
