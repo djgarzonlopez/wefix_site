@@ -6,10 +6,12 @@ import {Readable} from "node:stream";
 import {pipeline} from "node:stream/promises";
 import {engine,engineMedia,engineMigration,operations} from "./engine.mjs";
 import {fileURLToPath} from "node:url";
-export function registerProcessingPreview(app,{user,sameOrigin,noStore}) {
-  app.get("/app",(_req,res)=>{
+import {readFile} from "node:fs/promises";
+export function registerProcessingPreview(app,{user,sameOrigin,noStore,nativeEmailEnabled=false}) {
+  app.get("/app",async(_req,res)=>{
     noStore(res);
-    res.sendFile(fileURLToPath(new URL("./photo-tool.html",import.meta.url)));
+    const html=await readFile(fileURLToPath(new URL("./photo-tool.html",import.meta.url)),"utf8");
+    res.type("html").send(nativeEmailEnabled?html.replace('id="email-signin-form" hidden','id="email-signin-form"'):html);
   });
   app.post("/api/wefix/profile",sameOrigin,user,express.json({limit:"16kb"}),async(req,res)=>{
     if(!req.is("application/json")||!req.body||Object.keys(req.body).length) return res.sendStatus(400);

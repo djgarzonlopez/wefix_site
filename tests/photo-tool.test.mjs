@@ -28,3 +28,14 @@ test("account migration is separate from processing proxy",()=>{
   assert.match(read("server/processing-preview.mjs"),/app\.post\("\/api\/account\/migration\/"\+action,sameOrigin,user/);
   assert.match(read("js/photo-tool.js"),/fetch\("\/api\/account\/migration\/"\+action/);
 });
+
+test("email link confirmation requires explicit POST and leaves tokens out of URLs",()=>{
+  const js=read("js/email-confirm.js"),server=read("server/index.mjs");
+  assert.match(js,/location.hash.slice\(1\)/);
+  assert.match(js,/history.replaceState/);
+  assert.match(js,/button.addEventListener\("click"/);
+  assert.match(js,/method:"POST"/);
+  assert.match(server,/if\(nativeEmailEnabled\)/);
+  assert.equal(operations.has("email-signin-link"),false);
+  assert.match(read("server/auth.mjs"),/storeToken:"hashed"/);
+});
