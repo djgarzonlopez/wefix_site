@@ -33,6 +33,12 @@ jobs:
       BETTER_AUTH_SECRET: ci-only-website-secret-never-used-outside-tests-123456789
       GOOGLE_CLIENT_ID: ci.apps.googleusercontent.com
       GOOGLE_CLIENT_SECRET: ci-only-not-a-real-google-client-secret
+      STRIPE_MODE: test
+      STRIPE_ACCOUNT_ID: acct_ciFixture
+      STRIPE_SECRET_KEY: sk_test_ciFixture
+      STRIPE_PUBLISHABLE_KEY: pk_test_ciFixture
+      STRIPE_WEBHOOK_SECRET: whsec_ciFixture
+      WEFIX_CREDIT_PACKAGES: '[{"id":"small","price":"price_CiFixture","credits":10,"amount":100,"currency":"eur"}]'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -52,14 +58,17 @@ jobs:
       - name: Runtime and Google OAuth initiation smoke
         run: |
           set -Eeuo pipefail
-          npm start > /tmp/wefix-ci.log 2>&1 &
+          node --import ./tests/fixtures/help-provider.mjs server/index.mjs > /tmp/wefix-ci.log 2>&1 &
           PID=$!
-          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then cat /tmp/wefix-ci.log; fi; kill "$PID" 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do
             if curl -fsS http://localhost:3000/healthz >/dev/null; then break; fi
+            kill -0 "$PID" 2>/dev/null || exit 1
             sleep 1
           done
           curl -fsS http://localhost:3000/healthz
+          test "$(curl -sS -o /dev/null -w '%{http_code}' http://localhost:3000/api/billing/packages)" = 401
+          test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' http://localhost:3000/api/stripe/webhook)" = 400
           test "$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' http://localhost:3000/app)" = "303 https://djgl.lol/wefix"
           test "$(curl -sS -o /dev/null -w '%{http_code}' http://localhost:3000/help/conversations)" = 303
           test "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Origin: http://localhost:3000' -H 'Content-Type: application/json' -d '{}' http://localhost:3000/api/wefix/dashboard)" = 404
