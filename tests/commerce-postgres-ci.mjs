@@ -8,6 +8,7 @@ import {migratePurchases} from "../server/purchase-schema.mjs";
 import {migrateAccountDeletion,requestDeletion} from "../server/account-deletion.mjs";
 import {migrateSandboxCredits,sandboxCredits} from "../server/sandbox-credit-ledger.mjs";
 import {purchases} from "../server/purchases.mjs";
+import {billingSnapshot} from "../server/billing-metrics.mjs";
 
 const connectionString=process.env.WEFIX_COMMERCE_CI_DATABASE;
 if(connectionString!=="postgresql://wefix:wefix@localhost:5432/wefix")throw Error("Dedicated CI database required");
@@ -79,11 +80,22 @@ test("PostgreSQL purchase lifecycle, concurrent checkout and exactly-once sandbo
     await Promise.all(Array.from({length:5},()=>svc.webhook(event)));
     assert.equal((await svc.status(q.id,user)).state,"paid");
     assert.equal(await count("wefix_sandbox_credit_receipts"),0);
+    const verified=(await pool.query("SELECT paid_verified_at FROM wefix_purchases WHERE id=$1",[q.id])).rows[0].paid_verified_at;
+    assert.ok(verified instanceof Date);
+    // Simulate a payment verified 20 minutes ago while recent retry activity
+    // continues touching updated_at. The backlog age must not be reset.
+    await pool.query("UPDATE wefix_purchases SET paid_verified_at=now()-interval '20 minutes',updated_at=now() WHERE id=$1",[q.id]);
+    const original=(await pool.query("SELECT paid_verified_at FROM wefix_purchases WHERE id=$1",[q.id])).rows[0].paid_verified_at;
     const lease=await Promise.all(Array.from({length:5},()=>svc.retryOne()));
     assert.equal(lease.filter(Boolean).length,1);
     assert.equal(allocations,1);
     assert.equal((await svc.status(q.id,user)).state,"paid");
     assert.equal(await count("wefix_sandbox_credit_receipts"),1);
+    const afterRetry=(await pool.query("SELECT paid_verified_at FROM wefix_purchases WHERE id=$1",[q.id])).rows[0].paid_verified_at;
+    assert.equal(afterRetry.getTime(),original.getTime());
+    const snapshot=await billingSnapshot(pool,config);
+    const age=Number(snapshot.match(/wefix_billing_oldest_state_seconds\{state="paid",payment_mode="test"\} ([\d.]+)/)[1]);
+    assert.ok(age>=1199,"Payment age must survive recent allocation failures");
     await pool.query("UPDATE wefix_purchases SET next_attempt_at=now() WHERE id=$1",[q.id]);
     await Promise.all(Array.from({length:5},()=>svc.retryOne()));
     assert.equal(allocations,2);
