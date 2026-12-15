@@ -10,6 +10,7 @@ import {getHelp,cachedHelp,markdown} from "./help.mjs";
 import {rankSearch,searchTerms} from "../js/help-search.js";
 import {guides,guideArticles,relatedArticles,articleLinks,suggestedGuides,ticketSuggestions} from "./guidance.mjs";
 import {SupportClient,topics,admitted} from "./support.mjs";
+import {validSupportReference,ticketPath,ticketSignInPath,ticketMessage} from "./support-reference.mjs";
 import {Unavailable,NotFound,validId,slugOK} from "./provider.mjs";
 import {esc,page,helpNav,signIn,contactNote,PHOTO_TOOL_URL} from "./ui.mjs";
 import {Telemetry,authorized,logsConfigured} from "./telemetry.mjs";
@@ -87,7 +88,7 @@ async function user(req,res,next) {
   const u=await identity(req);
   if(!u) {
     if(req.path.startsWith("/api/"))return res.status(401).json({error:"Please sign in"});
-    return res.redirect(303,req.path.startsWith("/billing/")?"/sign-in?next=billing":"/sign-in?next=tickets");
+    return res.redirect(303,req.path.startsWith("/billing/")?"/sign-in?next=billing":req.method==="GET"&&req.path==="/help/conversations/new"?ticketSignInPath(req.query.reference):"/sign-in?next=tickets");
   }
   req.user=u;next();
 }
@@ -168,12 +169,15 @@ app.get("/help/conversations",user,async(req,res)=>{
 });
 app.get("/help/conversations/new",user,(req,res)=>{
   if(!admitted())throw new Unavailable();
-  res.send(ticketPage("New ticket",'<h1>Contact support</h1><p>Do not include passwords, payment details or sensitive photos.</p>'+supportForm("/help/conversations/new",req.user,'<label for="subject">Subject</label><input id="subject" name="subject" required maxlength="120"><label for="topic">Topic</label><select id="topic" name="topic" required><option value="" selected disabled>Choose a topic</option>'+Object.entries(topics).map(([v,l])=>'<option value="'+v+'">'+esc(l)+'</option>').join("")+'</select>'+ticketSuggestions(cachedHelp(),topics)+'<label for="message">Message</label><textarea id="message" name="message" rows="7" required maxlength="4000"></textarea><button class="btn">Send ticket</button>')));
+  const reference=validSupportReference(req.query.reference)?req.query.reference:"";
+  res.send(ticketPage("New ticket",'<h1>Contact support</h1><p>Do not include passwords, payment details or sensitive photos.</p>'+supportForm("/help/conversations/new",req.user,'<label for="subject">Subject</label><input id="subject" name="subject" required maxlength="120"><label for="topic">Topic</label><select id="topic" name="topic" required><option value="" selected disabled>Choose a topic</option>'+Object.entries(topics).map(([v,l])=>'<option value="'+v+'">'+esc(l)+'</option>').join("")+'</select>'+ticketSuggestions(cachedHelp(),topics)+'<label for="reference">Support reference (optional)</label><input id="reference" name="reference" maxlength="36" value="' + esc(reference) + '" aria-describedby="reference-hint"><p id="reference-hint">If WeFix showed you a support reference, include it so our team can investigate.</p><label for="message">Message</label><textarea id="message" name="message" rows="7" required maxlength="4000"></textarea><button class="btn">Send ticket</button>')));
 });
 app.post("/help/conversations/new",user,verifyForm,async(req,res)=>{
   const subject=field(req.body.subject,3,120),message=field(req.body.message,3,4000),topic=req.body.topic;
+  const reference=req.body.reference;
+  if(reference!==undefined&&reference!==""&&!validSupportReference(reference))return res.status(400).send(ticketPage("Check your support reference",'<p>Enter the 36-character reference shown by WeFix, or leave it blank.</p><a href="/help/conversations/new">Try again</a>'));
   if(!subject||!message||!Object.hasOwn(topics,topic))return res.status(400).send(ticketPage("Check your message",'<p>Please complete all fields.</p><a href="/help/conversations/new">Try again</a>'));
-  const id=await mutate(req,"create",()=>new SupportClient().create(req.user,subject,topic,message));
+  const id=await mutate(req,"create",()=>new SupportClient().create(req.user,subject,topic,ticketMessage(message,reference)));
   res.redirect(303,"/help/conversations/"+id);
 });
 function ticketId(req){const raw=req.params.id;if(!/^\d{1,10}$/.test(raw)||!validId(Number(raw)))throw new NotFound();return Number(raw);}
@@ -196,8 +200,9 @@ app.post("/help/conversations/:id/status",user,verifyForm,async(req,res)=>{
 app.get("/sign-in",async(req,res)=>{
   noStore(res);
   const billingNext=req.query.next==="billing";
-  if(await identity(req))return res.redirect(303,billingNext?"/billing/checkout":"/help/conversations");
-  res.send(signIn(Boolean(req.query.error),billingNext));
+  const newTicket=req.query.next==="new-ticket",reference=validSupportReference(req.query.reference)?req.query.reference:"";
+  if(await identity(req))return res.redirect(303,billingNext?"/billing/checkout":newTicket?ticketPath(reference):"/help/conversations");
+  res.send(signIn(Boolean(req.query.error),billingNext,newTicket,reference));
 });
 // Preserve the incumbent customer journey. The new processing prototype
 // is deliberately not mounted in this hosting-only release.
@@ -255,7 +260,7 @@ app.use((err,req,res,next)=>{
   const status=err instanceof NotFound?404:err.status===413?413:[400,402,403,404,409,429].includes(err.status)?err.status:503;
   noStore(res);
   if(req.path.startsWith("/api/"))return res.status(status).json({error:status===404?"Not found":status===429?"Please try again later":"Unable to complete the request",...(status>=500?{reference:res.locals.requestId}:{})});
-  res.status(status).send(page(status===404?"Not found":"Temporarily unavailable",'<h1>'+(status===404?"Page not found":status===429?"Please try again later":"We could not complete that request")+'</h1>'+(status>=500?'<p>If you contact support, please include this reference: <code>'+esc(res.locals.requestId)+'</code>.</p>':'')+'<p><a href="/help">Return to Help Centre</a> or email <a href="mailto:support@wefix.pics">support@wefix.pics</a>.</p>',{privatePage:req.path.startsWith("/help/conversations")}));
+  res.status(status).send(page(status===404?"Not found":"Temporarily unavailable",'<h1>'+(status===404?"Page not found":status===429?"Please try again later":"We could not complete that request")+'</h1>'+(status>=500?'<p>If you contact support, please include this reference: <code>'+esc(res.locals.requestId)+'</code>.</p><p><a href="'+ticketPath(res.locals.requestId)+'">Contact support about this problem</a></p>':'')+'<p><a href="/help">Return to Help Centre</a> or email <a href="mailto:support@wefix.pics">support@wefix.pics</a>.</p>',{privatePage:req.path.startsWith("/help/conversations")}));
 });
 const server=app.listen(Number(process.env.PORT||3000),"0.0.0.0",()=>console.log(JSON.stringify({event:"ready",service:"wefix-website",product:"wefix"})));
 server.requestTimeout=60000;server.headersTimeout=15000;
