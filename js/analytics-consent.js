@@ -1,6 +1,7 @@
 // FIX-55: basic consent mode. No Google code until a valid persisted opt-in.
 // The first-party preference is versioned, host-only and contains no identity.
 import {createAnalytics} from "./analytics.js";
+import {bindLandingAnalytics} from "./landing-analytics.js";
 export const preferenceName="__Host-wefix_analytics_v1";
 export const preferenceSeconds=180*24*60*60;
 export function readPreference(header="") {
@@ -54,9 +55,10 @@ function init(win,doc) {
   const initial=readPreference(doc.cookie);
   show(!initial);
   let active=startContainer({win,doc,id:panel.dataset.container,load:panel.dataset.load==="yes"});
-  const analytics=createAnalytics({target:win,hasConsent:()=>readPreference(doc.cookie)==="accepted",isActive:()=>active});
+  const analytics=createAnalytics({target:win,hasConsent:()=>readPreference(doc.cookie)==="accepted",isActive:()=>active&&cleanLanding(win.location)});
   // Only exposes the allowlisted event interface, no arbitrary dataLayer payload.
   win.wefixAnalytics=analytics;
+  bindLandingAnalytics(doc,analytics);
   settings.addEventListener("click",()=>show(options.hidden));
   const stop=()=>{
     if(active){
