@@ -163,6 +163,23 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
       FROM candidate WHERE p.id=candidate.id RETURNING p.*`,scope)).rows[0];
     if(!p)return false;
     try{
+      // Re-read the provider's current charge before dispatching an allocation.
+      // A refund/dispute can still race the remote call: do not claim atomic
+      // exclusion across Stripe and mAIstudio; retain review for reconciliation.
+      await stripe.account();
+      const intent=await stripe.paymentIntent(p.payment_intent),charge=intent?.latest_charge;
+      if(intent?.id!==p.payment_intent||intent.status!=="succeeded"||intent.livemode!==(config.mode==="live")||
+        intent.metadata?.wefix_purchase_id!==p.id||intent.amount_received!==p.amount||intent.currency!==p.currency||
+        !charge||charge.payment_intent!==p.payment_intent||charge.paid!==true||charge.status!=="succeeded"||
+        charge.amount!==p.amount||charge.currency!==p.currency||charge.livemode!==(config.mode==="live")||
+        !Number.isSafeInteger(charge.amount_refunded)||charge.amount_refunded<0||charge.amount_refunded>p.amount||
+        typeof charge.disputed!=="boolean")throw error(409);
+      if(charge.amount_refunded>0||charge.disputed){
+        await pool.query("UPDATE wefix_purchases SET state='review',updated_at=now() WHERE id=$1 AND state='paid' AND attempts=$2",[p.id,p.attempts]);
+        return true;
+      }
+      const current=await pool.query("SELECT 1 FROM wefix_purchases WHERE id=$1 AND state='paid' AND attempts=$2",[p.id,p.attempts]);
+      if(current.rowCount!==1)return true;
       const state=await allocate(p);
       if(!["granted","reversed"].includes(state))throw new Error("Unexpected receipt");
       await pool.query("UPDATE wefix_purchases SET state=$2,updated_at=now() WHERE id=$1 AND state='paid' AND attempts=$3",[p.id,state==="granted"?"fulfilled":"review",p.attempts]);
