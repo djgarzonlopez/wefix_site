@@ -45,10 +45,13 @@ export function stripeClient(config,fetchImpl=fetch){
     return v;
   }
   return {account,price,
+    createCustomer:row=>request("/customers",{method:"POST",key:"wefix-customer-"+row.reference,params:{
+      email:row.email,"metadata[wefix_customer_ref]":row.reference}}),
+    customer:id=>request("/customers/"+encodeURIComponent(id)),
     create:async(p,origin)=>request("/checkout/sessions",{method:"POST",key:"wefix-purchase-"+p.id,params:{
       mode:"payment",ui_mode:"elements","payment_method_types[0]":"card",
       "line_items[0][price]":p.price_id,"line_items[0][quantity]":1,
-      customer_email:p.email,client_reference_id:p.id,"metadata[wefix_purchase_id]":p.id,
+      ...(p.stripe_customer_id?{customer:p.stripe_customer_id}:{customer_email:p.email}),client_reference_id:p.id,"metadata[wefix_purchase_id]":p.id,
       "payment_intent_data[metadata][wefix_purchase_id]":p.id,
       return_url:origin+"/billing/return?session_id={CHECKOUT_SESSION_ID}"}}),
     session:id=>request("/checkout/sessions/"+encodeURIComponent(id)),
@@ -73,7 +76,7 @@ export function verifyEvent(raw,header,secret,now=Math.floor(Date.now()/1000)){
 }
 export function paidSession(p,s,items,mode){
   return s?.id===p.session_id&&s.mode==="payment"&&s.status==="complete"&&s.payment_status==="paid"&&
-    s.livemode===(mode==="live")&&s.client_reference_id===p.id&&s.metadata?.wefix_purchase_id===p.id&&
+    (!p.stripe_customer_id||s.customer===p.stripe_customer_id)&&s.livemode===(mode==="live")&&s.client_reference_id===p.id&&s.metadata?.wefix_purchase_id===p.id&&
     s.amount_total===p.amount&&s.currency===p.currency&&/^pi_[A-Za-z0-9]+$/.test(s.payment_intent||"")&&
     items?.has_more===false&&items.data?.length===1&&items.data[0].quantity===1&&
     items.data[0].price?.id===p.price_id&&items.data[0].amount_total===p.amount;
