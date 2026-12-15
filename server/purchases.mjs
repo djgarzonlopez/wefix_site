@@ -17,8 +17,15 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
     const pkg=config.packages.find(p=>p.id===packageId);if(!pkg)throw error(400);
     await stripe.account();await stripe.price(pkg);
     await provision(user);
-    await pool.query("INSERT INTO wefix_purchases(id,user_id,subject,email,package_id,price_id,credits,amount,currency,stripe_account,stripe_mode) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(id) DO NOTHING",
+    const conn=await pool.connect();
+    try{
+      await conn.query("BEGIN");
+      await conn.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["wefix-account:"+user.id]);
+      if((await conn.query("SELECT 1 FROM wefix_account_deletions WHERE user_id=$1",[user.id])).rowCount)throw error(409);
+      await conn.query("INSERT INTO wefix_purchases(id,user_id,subject,email,package_id,price_id,credits,amount,currency,stripe_account,stripe_mode) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(id) DO NOTHING",
       [id,user.id,user.subject,user.email,pkg.id,pkg.price,pkg.credits,pkg.amount,pkg.currency,...scope]);
+      await conn.query("COMMIT");
+    }catch(err){await conn.query("ROLLBACK");throw err;}finally{conn.release();}
     const p=await owned(id,user);
     if(p.package_id!==pkg.id||p.price_id!==pkg.price||p.amount!==pkg.amount||p.currency!==pkg.currency||p.credits!==pkg.credits||p.state!=="pending")throw error(409);
     // Never reissue a lost create request beyond Stripe's idempotency window.
