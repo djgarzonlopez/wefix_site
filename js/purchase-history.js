@@ -38,6 +38,9 @@ if(typeof document!=="undefined"){
     if(v.receipt){
       const a=el("a","View Stripe receipt","btn ghost");a.href="/api/billing/purchases/"+encodeURIComponent(v.id)+"/receipt";a.target="_blank";a.rel="noopener noreferrer";row.append(a);
     }
+    if(p.state==="pending"){
+      const a=el("a","Resume or cancel checkout","btn ghost");a.href="/billing/checkout";row.append(a);
+    }
     if(v.refresh){
       const b=el("button","Check status","btn ghost");b.type="button";b.onclick=async()=>{
         if(busy)return;busy=true;b.disabled=true;refresh.disabled=true;status.textContent="Checking purchase…";
