@@ -109,6 +109,7 @@ tabs.forEach((tab, i) => {
       if (!res.ok) throw new Error(res.status);
       form.reset();
       status.textContent = "You're on the list. We'll email you at launch.";
+      if (window.wefixAnalytics) document.dispatchEvent(new Event("wefix:waitlist-joined"));
     } catch (err) {
       status.textContent = "That didn't go through. Check your connection and try again.";
     } finally { button.disabled = false; }

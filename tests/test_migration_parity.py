@@ -21,4 +21,8 @@ class MarketingParity(unittest.TestCase):
         self.assertEqual(current, original)
 
     def test_original_interactions_and_destinations(self):
-        self.assertEqual(git_blob((ROOT / "js/main.js").read_bytes()), "5ac1d092109658d7d9ba8286d8379129da4bdf0e")
+        current = (ROOT / "js/main.js").read_bytes()
+        hook = b'      if (window.wefixAnalytics) document.dispatchEvent(new Event("wefix:waitlist-joined"));\n'
+        self.assertEqual(current.count(hook), 1)
+        self.assertIn(b'      if (!res.ok) throw new Error(res.status);\n      form.reset();', current)
+        self.assertEqual(git_blob(current.replace(hook, b"", 1)), "5ac1d092109658d7d9ba8286d8379129da4bdf0e")
