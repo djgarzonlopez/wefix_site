@@ -46,6 +46,8 @@ WEBSITE = (
     "CHATWOOT_ACCOUNT_ID", "CHATWOOT_INBOX_ID", "CHATWOOT_API_ACCESS_TOKEN",
     "MAI_SUPPORT_CREDENTIAL_ADMISSION", "MAI_METRICS_TOKEN", "MAI_LOGS_TOKEN",
     "MAI_LOGS_ENVIRONMENT",
+    "STRIPE_MODE", "STRIPE_ACCOUNT_ID", "STRIPE_PUBLISHABLE_KEY",
+    "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "WEFIX_CREDIT_PACKAGES",
 )
 METRICS = (
     "MAI_METRICS_TOKEN", "MAI_OBSERVABILITY_HOST", "MAI_OBSERVABILITY_ENVIRONMENT",
@@ -60,6 +62,7 @@ SECRETS = (
     "BETTER_AUTH_SECRET", "GOOGLE_CLIENT_SECRET", "POSTGRES_PASSWORD",
     "CHATWOOT_API_ACCESS_TOKEN", "MAI_METRICS_TOKEN",
     "MAI_LOGS_TOKEN", "MAI_GRAFANA_METRICS_TOKEN", "MAI_GRAFANA_LOGS_TOKEN",
+    "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET",
 )
 BUNDLE = (
     "deploy/website/compose.yaml", "deploy/website/Caddyfile.example",
@@ -96,10 +99,42 @@ def admission(token):
     return "v2:" + hashlib.sha256(payload).hexdigest()
 
 
+def validate_stripe(c):
+    # This first website release admits only Stripe test payments. Real
+    # fulfilment requires the separately enrolled processing/credit bridge.
+    require(c["STRIPE_MODE"] == "test", "Live Stripe admission requires a reviewed deployment update")
+    require(c["STRIPE_ACCOUNT_ID"] == "acct_1UmxSAPYrEcG2Oxt", "Incorrect WeFix test account")
+    for key, pattern in (
+        ("STRIPE_SECRET_KEY", r"(sk|rk)_test_[A-Za-z0-9]+"),
+        ("STRIPE_PUBLISHABLE_KEY", r"pk_test_[A-Za-z0-9]+"),
+        ("STRIPE_WEBHOOK_SECRET", r"whsec_[A-Za-z0-9]+"),
+    ):
+        require(matches(pattern, c[key]), "Invalid Stripe credential: " + key)
+    raw = c["WEFIX_CREDIT_PACKAGES"]
+    require(isinstance(raw, str) and len(raw) <= 8192, "Invalid Stripe catalogue")
+    try:
+        packages = json.loads(raw)
+    except (ValueError, TypeError):
+        raise Hold("Invalid Stripe catalogue") from None
+    require(isinstance(packages, list) and 1 <= len(packages) <= 20, "Invalid Stripe catalogue")
+    ids, prices = set(), set()
+    for p in packages:
+        require(isinstance(p, dict) and set(p) == {"id", "price", "credits", "amount", "currency"}, "Invalid Stripe package")
+        require(matches(r"[a-z][a-z0-9_-]{0,39}", p["id"]) and matches(r"price_[A-Za-z0-9]+", p["price"]), "Invalid Stripe package identity")
+        require(type(p["credits"]) is int and 1 <= p["credits"] <= 100000 and type(p["amount"]) is int and 1 <= p["amount"] <= 99999999, "Invalid Stripe package amount")
+        require(p["currency"] in ("eur", "usd", "gbp", "cad", "aud"), "Invalid Stripe currency")
+        require(p["id"] not in ids and p["price"] not in prices, "Duplicate Stripe package")
+        ids.add(p["id"])
+        prices.add(p["price"])
+
+
 def validate_config(c):
     require(isinstance(c, dict) and set(c) == KEYS, "Unexpected runtime key inventory")
     for key in sorted(KEYS):
+        if key == "WEFIX_CREDIT_PACKAGES":
+            continue
         require(isinstance(c[key], str) and VALUE.fullmatch(c[key]), "Missing or unsafe setting: " + key)
+    validate_stripe(c)
     fixed = {
         "BETTER_AUTH_URL": "https://wefix.pics",
         "BETTER_AUTH_TRUSTED_ORIGINS": "https://wefix.pics",
@@ -158,7 +193,9 @@ def validate_payload(payload):
 def render_config(c):
     validate_config(c)
     def env(keys):
-        return "".join(f"{key}={c[key]}\n" for key in keys)
+        # Canonical compact JSON contains only validated literals. Single
+        # quotes prevent Docker Compose dotenv interpolation.
+        return "".join(f"{key}={c[key]}\n" if key != "WEFIX_CREDIT_PACKAGES" else key+"='"+json.dumps(json.loads(c[key]),separators=(",",":"))+"'\n" for key in keys)
     db = "DATABASE_URL=postgresql://wefix:" + urllib.parse.quote(c["POSTGRES_PASSWORD"], safe="") + "@db:5432/wefix\n"
     return {"website.env": env(WEBSITE)+db, "observability.env": env(METRICS), "logs.env": env(LOGS)}
 
