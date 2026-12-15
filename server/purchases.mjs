@@ -7,6 +7,18 @@ const error=(status)=>Object.assign(new Error("Purchase could not be completed")
 export function purchases(pool,stripe,config,allocate,provision,origin,observe=()=>{}){
   const scope=[config.account,config.mode];
   const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+  // One fixed-window budget shared by provider-facing browser operations.
+  // The worker is independently bounded and never consumes customer budget.
+  async function consumeBudget(executor,userId){
+    const limit=await executor.query(`INSERT INTO wefix_checkout_limits(user_id,stripe_account,stripe_mode,window_start,attempts)
+        VALUES($1,$2,$3,date_trunc('minute',now()),1)
+        ON CONFLICT(user_id,stripe_account,stripe_mode) DO UPDATE SET
+          attempts=CASE WHEN wefix_checkout_limits.window_start<=now()-interval '1 minute' THEN 1 ELSE wefix_checkout_limits.attempts+1 END,
+          window_start=CASE WHEN wefix_checkout_limits.window_start<=now()-interval '1 minute' THEN date_trunc('minute',now()) ELSE wefix_checkout_limits.window_start END
+        WHERE wefix_checkout_limits.window_start<=now()-interval '1 minute' OR wefix_checkout_limits.attempts<10
+        RETURNING attempts`,[userId,...scope]);
+    if(limit.rowCount!==1)throw error(429);
+  }
   async function owned(id,user){
     if(typeof id!=="string"||!uuid.test(id))throw error(404);
     const p=(await pool.query("SELECT * FROM wefix_purchases WHERE id=$1 AND user_id=$2 AND subject=$3 AND stripe_account=$4 AND stripe_mode=$5",
@@ -62,15 +74,7 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
       await conn.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["wefix-account:"+user.id]);
       if((await conn.query("SELECT 1 FROM wefix_account_deletions WHERE user_id=$1",[user.id])).rowCount)throw error(409);
       if((await conn.query("SELECT 1 FROM wefix_purchases WHERE user_id=$1 AND stripe_account=$2 AND stripe_mode=$3 AND state IN (\'pending\',\'paid\') AND id<>$4 LIMIT 1",[user.id,...scope,id])).rowCount)throw error(409);
-      // Bound provider-facing attempts across tabs and replicas, including retries.
-      const limit=await conn.query(`INSERT INTO wefix_checkout_limits(user_id,stripe_account,stripe_mode,window_start,attempts)
-        VALUES($1,$2,$3,date_trunc('minute',now()),1)
-        ON CONFLICT(user_id,stripe_account,stripe_mode) DO UPDATE SET
-          attempts=CASE WHEN wefix_checkout_limits.window_start<=now()-interval '1 minute' THEN 1 ELSE wefix_checkout_limits.attempts+1 END,
-          window_start=CASE WHEN wefix_checkout_limits.window_start<=now()-interval '1 minute' THEN date_trunc('minute',now()) ELSE wefix_checkout_limits.window_start END
-        WHERE wefix_checkout_limits.window_start<=now()-interval '1 minute' OR wefix_checkout_limits.attempts<10
-        RETURNING attempts`,[user.id,...scope]);
-      if(limit.rowCount!==1)throw error(429);
+      await consumeBudget(conn,user.id);
       await conn.query("INSERT INTO wefix_purchases(id,user_id,subject,email,package_id,price_id,credits,amount,currency,stripe_account,stripe_mode,customer_identity_required,session_tracking_required) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,true) ON CONFLICT(id) DO NOTHING",
       [id,user.id,user.subject,user.email,pkg.id,pkg.price,pkg.credits,pkg.amount,pkg.currency,...scope]);
       await conn.query("COMMIT");
@@ -136,6 +140,7 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     const p=(await pool.query("SELECT * FROM wefix_purchases WHERE session_id=$1 AND user_id=$2 AND subject=$3 AND stripe_account=$4 AND stripe_mode=$5",
       [sessionId,user.id,user.subject,...scope])).rows[0];
     if(!p)throw error(404);
+    await consumeBudget(pool,user.id);
     await reconcile(sessionId,user);
     return status(p.id,user);
   }
@@ -148,6 +153,7 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     let p=await owned(id,user);
     const result=(row,resumable=false,cancellable=false)=>({...publicPurchase(row),resumable,cancellable});
     if(p.state!=="pending")return result(p);
+    if(p.session_id||(p.stripe_customer_id&&(!p.session_tracking_required||p.session_create_started_at)))await consumeBudget(pool,user.id);
     if(!p.session_id)p=await discover(p);
     if(p.state!=="pending")return result(p);
     if(!p.session_id){
@@ -171,6 +177,7 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
       p=await owned(id,user);
       if(closed.rowCount===1||p.state!=="pending")return publicPurchase(p);
     }
+    if(p.session_id||(p.stripe_customer_id&&(!p.session_tracking_required||p.session_create_started_at)))await consumeBudget(pool,user.id);
     if(!p.session_id)p=await discover(p);
     if(p.state!=="pending")return publicPurchase(p);
     if(!p.session_id)throw error(409);
