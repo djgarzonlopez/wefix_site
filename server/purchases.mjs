@@ -15,20 +15,29 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
   async function start(user,packageId,id){
     if(typeof id!=="string"||!uuid.test(id))throw error(400);
     const pkg=config.packages.find(p=>p.id===packageId);if(!pkg)throw error(400);
-    await stripe.account();await stripe.price(pkg);
-    await provision(user);
     const conn=await pool.connect();
     try{
       await conn.query("BEGIN");
       await conn.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["wefix-account:"+user.id]);
       if((await conn.query("SELECT 1 FROM wefix_account_deletions WHERE user_id=$1",[user.id])).rowCount)throw error(409);
       if((await conn.query("SELECT 1 FROM wefix_purchases WHERE user_id=$1 AND stripe_account=$2 AND stripe_mode=$3 AND state IN (\'pending\',\'paid\') AND id<>$4 LIMIT 1",[user.id,...scope,id])).rowCount)throw error(409);
+      // Bound provider-facing attempts across tabs and replicas, including retries.
+      const limit=await conn.query(`INSERT INTO wefix_checkout_limits(user_id,stripe_account,stripe_mode,window_start,attempts)
+        VALUES($1,$2,$3,date_trunc('minute',now()),1)
+        ON CONFLICT(user_id,stripe_account,stripe_mode) DO UPDATE SET
+          attempts=CASE WHEN wefix_checkout_limits.window_start<=now()-interval '1 minute' THEN 1 ELSE wefix_checkout_limits.attempts+1 END,
+          window_start=CASE WHEN wefix_checkout_limits.window_start<=now()-interval '1 minute' THEN date_trunc('minute',now()) ELSE wefix_checkout_limits.window_start END
+        WHERE wefix_checkout_limits.window_start<=now()-interval '1 minute' OR wefix_checkout_limits.attempts<10
+        RETURNING attempts`,[user.id,...scope]);
+      if(limit.rowCount!==1)throw error(429);
       await conn.query("INSERT INTO wefix_purchases(id,user_id,subject,email,package_id,price_id,credits,amount,currency,stripe_account,stripe_mode) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(id) DO NOTHING",
       [id,user.id,user.subject,user.email,pkg.id,pkg.price,pkg.credits,pkg.amount,pkg.currency,...scope]);
       await conn.query("COMMIT");
     }catch(err){await conn.query("ROLLBACK");throw err;}finally{conn.release();}
     const p=await owned(id,user);
     if(p.package_id!==pkg.id||p.price_id!==pkg.price||p.amount!==pkg.amount||p.currency!==pkg.currency||p.credits!==pkg.credits||p.state!=="pending")throw error(409);
+    await stripe.account();await stripe.price(pkg);
+    await provision(user);
     // Never reissue a lost create request beyond Stripe's idempotency window.
     if(!p.session_id&&Date.now()-new Date(p.created_at).getTime()>23*3600000)throw error(409);
     const s=p.session_id?await stripe.session(p.session_id):await stripe.create(p,origin);
