@@ -44,8 +44,7 @@ WEBSITE = (
     "GOOGLE_CLIENT_SECRET", "BETTER_AUTH_SECRET", "POSTGRES_PASSWORD",
     "CHATWOOT_BASE_URL", "CHATWOOT_HELP_CENTRE_PORTAL_SLUG",
     "CHATWOOT_ACCOUNT_ID", "CHATWOOT_INBOX_ID", "CHATWOOT_API_ACCESS_TOKEN",
-    "MAI_SUPPORT_CREDENTIAL_ADMISSION", "MAI_WEFIX_CONTROL_URL",
-    "MAI_WEFIX_SERVICE_SECRET", "MAI_METRICS_TOKEN", "MAI_LOGS_TOKEN",
+    "MAI_SUPPORT_CREDENTIAL_ADMISSION", "MAI_METRICS_TOKEN", "MAI_LOGS_TOKEN",
     "MAI_LOGS_ENVIRONMENT",
 )
 METRICS = (
@@ -59,7 +58,7 @@ LOGS = (
 KEYS = set(WEBSITE + METRICS + LOGS)
 SECRETS = (
     "BETTER_AUTH_SECRET", "GOOGLE_CLIENT_SECRET", "POSTGRES_PASSWORD",
-    "CHATWOOT_API_ACCESS_TOKEN", "MAI_WEFIX_SERVICE_SECRET", "MAI_METRICS_TOKEN",
+    "CHATWOOT_API_ACCESS_TOKEN", "MAI_METRICS_TOKEN",
     "MAI_LOGS_TOKEN", "MAI_GRAFANA_METRICS_TOKEN", "MAI_GRAFANA_LOGS_TOKEN",
 )
 BUNDLE = (
@@ -117,8 +116,7 @@ def validate_config(c):
     require(c["MAI_OBSERVABILITY_HOST"] == c["MAI_LOGS_HOST"], "Collector host aliases differ")
     require(matches(r"[A-Za-z0-9_-]+\.apps\.googleusercontent\.com", c["GOOGLE_CLIENT_ID"]), "Invalid Google client ID")
     for key, minimum in (("BETTER_AUTH_SECRET", 48), ("POSTGRES_PASSWORD", 32),
-                         ("GOOGLE_CLIENT_SECRET", 16), ("CHATWOOT_API_ACCESS_TOKEN", 16),
-                         ("MAI_WEFIX_SERVICE_SECRET", 48)):
+                         ("GOOGLE_CLIENT_SECRET", 16), ("CHATWOOT_API_ACCESS_TOKEN", 16)):
         require(len(c[key]) >= minimum and len(c[key]) <= 512, "Invalid secret length: " + key)
     for key in ("MAI_METRICS_TOKEN", "MAI_LOGS_TOKEN"):
         require(matches(r"[A-Za-z0-9_-]{32,128}", c[key]), "Invalid private collector token: " + key)
@@ -127,8 +125,6 @@ def validate_config(c):
     require(len({c[k] for k in SECRETS}) == len(SECRETS), "Runtime credentials must be independent")
     require(hmac.compare_digest(c["MAI_SUPPORT_CREDENTIAL_ADMISSION"], admission(c["CHATWOOT_API_ACCESS_TOKEN"])),
             "Chatwoot admission does not match the WeFix credential")
-    require(matches(r"https://[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?", c["MAI_WEFIX_CONTROL_URL"]),
-            "Control URL must be an HTTPS origin without a path")
     require(matches(r"https://prometheus-[a-z0-9](?:[a-z0-9-]{0,50}[a-z0-9])?\.grafana\.net/api/prom/push", c["MAI_REMOTE_WRITE_URL"]),
             "Invalid Grafana metrics URL")
     require(matches(r"https://logs-[a-z0-9](?:[a-z0-9-]{0,50}[a-z0-9])?\.grafana\.net/loki/api/v1/push", c["MAI_LOKI_URL"]),

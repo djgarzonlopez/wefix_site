@@ -6,8 +6,8 @@ The static proof of concept is being replaced by a standalone server-rendered we
 - Google social sign-in using Better Auth; standard callback https://wefix.pics/api/auth/callback/google. No browser secrets or old POC OAuth links.
 - Dedicated PostgreSQL authentication database; Better Auth is the website's session authority.
 - Public native Help Centre, Chatwoot portal wefix. My Tickets is part of /help, uses account 5 / API inbox 9, verified user identity and server-side credentials only.
-- GPU processing stays in mAIstudio; website adapter sends a signed, fixed-operation request to the separate processing API. No browser access to the shared control plane. The companion API is in mAIstudio PR #36. Accept that release and private media delivery before enabling processing.
-- Initial scope is upscaling only. No restoration, colourisation or paid purchase claims added.
+- The first hosting release retains the complete incumbent photo-tool and waitlist destinations. Help uses the same marketing-site header/footer; My Tickets is nested in Help. Google sign-in in this release serves tickets only.
+- The prototype signed processing adapter and companion API (mAIstudio PR #36) remain in source but are not mounted or provisioned in this hosting release. Retrofit the complete restoration/upscaling/colourisation journey and account identity after owner approval. Do not activate the control bridge just to host Help.
 - Bounded technical request metrics and private structured log drain with isolated KAN-83-style collectors; no URL query, email, photo, token or ticket text in application logs.
 
 ## Run locally

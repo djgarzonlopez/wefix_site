@@ -43,8 +43,7 @@ must be independent literal single-line safe values; token admission binds
 the exact Chatwoot credential and account/inbox. David's profile-token
 exception and routing/retention acceptance remain in production-cutover.md.
 The marker is a configuration interlock, not evidence of live permissions.
-The bridge secret must not be activated on control until legacy OAuth
-cutover is reviewed. The workflow does not modify control.
+The hosting-only payload excludes MAI_WEFIX_CONTROL_URL and MAI_WEFIX_SERVICE_SECRET. Any prepared GitHub values can remain unused. The bridge secret must not be activated on control until legacy OAuth cutover is reviewed. The workflow does not modify control. Install the latest reviewed receiver at first enrolment; the earlier prototype receiver requires a different exact key inventory.
 
 Additional connection values:
 
@@ -120,8 +119,7 @@ on the project's network without a published port; verify canonical
 health.ready log, landing page, anonymous ticket denial, metrics denial
 and live public Chatwoot Help Centre read. Only then recreate the
 loopback-bound website on port 8082. Verify it and persist current release
-evidence. /readyz separately reports processing and ticket configuration;
-a passing local readiness check is not live provider admission.
+evidence. /readyz separately reports ticket configuration and processing=incumbent; it does not probe the external photo tool. A passing local readiness check is not live provider admission.
 
 A failed replacement attempts the previous image/configuration, if
 present, and checks its readiness. Migrations are not automatically
