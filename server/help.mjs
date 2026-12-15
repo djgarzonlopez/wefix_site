@@ -1,4 +1,5 @@
 import MarkdownIt from "markdown-it";
+import {indexRecord} from "../js/help-search.js";
 import {BASE,PORTAL} from "./config.mjs";
 import {Unavailable,items,jsonRequest,slugOK,text} from "./provider.mjs";
 const md = new MarkdownIt("commonmark",{html:false,linkify:false}).disable("image");
@@ -17,9 +18,22 @@ export function projectHelp(categories,articles) {
     published.set(a.slug,{slug:a.slug,title:text(a.title,200),description:text(a.description,1000),content:a.content,category:a.category.slug,position:position(a.position)});
   }
   const order=(a,b)=>a.position-b.position || (a.name||a.title).localeCompare(b.name||b.title);
-  return {categories:[...mapped.values()].sort(order),articles:[...published.values()].sort(order)};
+  const sorted=[...published.values()].sort(order);
+  // Index rendered human-readable Markdown text, not link destinations or
+  // image URLs. This is built only when the published cache is refreshed.
+  const searchIndex=sorted.map(a=>indexRecord({
+    slug:a.slug,title:a.title,description:a.description,
+    category:mapped.get(a.category).name,position:a.position,
+    body:md.parse(a.content,{}).filter(t=>t.type==="inline")
+      .flatMap(t=>(t.children||[]).filter(c=>["text","code_inline"].includes(c.type)).map(c=>c.content)).join(" ").slice(0,12000),
+  }));
+  return {categories:[...mapped.values()].sort(order),articles:sorted,searchIndex};
 }
 let cached=null,expires=0,inflight=null;
+export function cachedHelp(){
+  if(process.env.CHATWOOT_BASE_URL!==BASE||process.env.CHATWOOT_HELP_CENTRE_PORTAL_SLUG!==PORTAL)return null;
+  return !inflight&&Date.now()<expires?cached:null;
+}
 export async function getHelp(fetchImpl=fetch) {
   if(process.env.CHATWOOT_BASE_URL!==BASE || process.env.CHATWOOT_HELP_CENTRE_PORTAL_SLUG!==PORTAL) throw new Unavailable();
   if(Date.now()<expires) { if(!cached) throw new Unavailable(); return cached; }

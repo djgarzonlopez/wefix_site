@@ -3,3 +3,8 @@
 .result-compare{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:1rem}.result-compare figure{margin:0}.result-compare img{max-height:30rem}.app-panel progress{margin:0 .7rem;width:8rem}.app-panel button{cursor:pointer}
 
 .help-nav{flex-wrap:wrap;align-items:center}.help-nav [data-signout]{margin-left:auto;color:var(--ink)}
+
+/* Search and guidance are part of the existing Help Centre, not a new app. */
+.app-main [hidden]{display:none!important}.help-search-actions{display:flex;align-items:center;flex-wrap:wrap;gap:1rem}
+.guide-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:.75rem 1.5rem;padding-left:1.25rem}
+#help-results .app-panel{overflow-wrap:anywhere}#support-guidance-suggestions ul{padding-left:1.5rem}
