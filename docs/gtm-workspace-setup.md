@@ -50,9 +50,18 @@ on rejection or sensitive routes, or after withdrawal/reload. Inspect
 payloads for URL, referrer, identifiers and duplicate events. Verify no test
 payment revenue. The app code must still retain its closed policy gate.
 
-The landing page view is the only currently planned active event. Do not
-configure upload, signup, processing or purchase conversion tags until the
-actual customer journey emits those events with consent and verified semantics.
+The three instrumented landing events are mapped independently:
+- wefix_page_view -> page_view (manual page view)
+- photo_tool_open_requested -> photo_tool_open_requested (CTA intent only)
+- waitlist_joined -> waitlist_joined (successful endpoint response, not unique signup)
+
+For each additional event, repeat steps 3 and 5 using the exact event name
+and corresponding GA4 tag. Require analytics_storage, retain explicit page
+context and sequence the same Google tag. Do not add a generic catch-all
+trigger or automatic form/click collection. Do not mark these as key events
+without agreeing reporting semantics. Do not configure upload, signup,
+processing or purchase conversion tags until the actual customer journey
+emits those events with consent and verified semantics.
 
 Google consent docs:
 https://support.google.com/tagmanager/answer/10718549

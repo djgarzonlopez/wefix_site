@@ -6,12 +6,24 @@ export function buildPlan(measurementId) {
   const consent={consentStatus:"needed",consentType:{type:"list",list:[{type:"template",value:"analytics_storage"}]}};
   const template=(key,value)=>({type:"template",key,value});
   const variable=(name,key)=>({name,type:"v",parameter:[template("name",key),{type:"integer",key:"dataLayerVersion",value:"2"}]});
+  const events=[
+    {source:"wefix_page_view",destination:"page_view",trigger:"WF - Landing page view"},
+    {source:"photo_tool_open_requested",destination:"photo_tool_open_requested",trigger:"WF - Photo tool CTA"},
+    {source:"waitlist_joined",destination:"waitlist_joined",trigger:"WF - Waitlist joined"}
+  ];
+  const eventTag=event=>({
+    name:"WF - GA4 "+event.destination,type:"gaawe",
+    parameter:[template("measurementIdOverride",measurementId),template("eventName",event.destination),{type:"list",key:"eventSettingsTable",list:[
+      {type:"map",map:[template("parameter","page_location"),template("parameterValue","{{WF - Page location}}")]},
+      {type:"map",map:[template("parameter","page_referrer"),template("parameterValue","{{WF - Page referrer}}")]}
+    ]}],consentSettings:consent,tagFiringOption:"oncePerEvent"
+  });
   return {
     containerPublicId:expectedContainer,
     measurementId,
     // These are API-shaped workspace entities, not a Google-exported import archive.
     variables:[variable("WF - Page location","page_location"),variable("WF - Page referrer","page_referrer")],
-    triggers:[{name:"WF - Landing page view",type:"customEvent",customEventFilter:[{type:"equals",parameter:[template("arg0","{{_event}}"),template("arg1","wefix_page_view")]}]}],
+    triggers:events.map(event=>({name:event.trigger,type:"customEvent",customEventFilter:[{type:"equals",parameter:[template("arg0","{{_event}}"),template("arg1",event.source)]}]})),
     tags:[
       {name:"WF - Google tag",type:"googtag",parameter:[template("tagId",measurementId),{type:"list",key:"configSettingsTable",list:[
         {type:"map",map:[template("parameter","send_page_view"),template("parameterValue","false")]},
@@ -20,19 +32,16 @@ export function buildPlan(measurementId) {
         {type:"map",map:[template("parameter","page_location"),template("parameterValue","https://wefix.pics/")]},
         {type:"map",map:[template("parameter","page_referrer"),template("parameterValue","")]}
       ]}],consentSettings:consent,tagFiringOption:"oncePerLoad"},
-      {name:"WF - GA4 page_view",type:"gaawe",parameter:[template("measurementIdOverride",measurementId),template("eventName","page_view"),{type:"list",key:"eventSettingsTable",list:[
-        {type:"map",map:[template("parameter","page_location"),template("parameterValue","{{WF - Page location}}")]},
-        {type:"map",map:[template("parameter","page_referrer"),template("parameterValue","{{WF - Page referrer}}")]}
-      ]}],consentSettings:consent,tagFiringOption:"oncePerEvent"}
+      ...events.map(eventTag)
     ],
     // Resolve these in the actual workspace. Google allocates numeric IDs.
-    wiring:{trigger:"WF - Landing page view",tag:"WF - GA4 page_view",setupTag:"WF - Google tag",stopOnSetupFailure:true},
+    wiring:events.map(event=>({trigger:event.trigger,tag:"WF - GA4 "+event.destination,setupTag:"WF - Google tag",stopOnSetupFailure:true})),
     requiredManualReview:[
       "Verify native tag template fields against an actual export from this workspace.",
       "Install reviewed Consent Initialization template; deny by default, grant analytics only for exact accepted first-party preference.",
-      "Require analytics_storage on both tags; advertising stays denied.",
+      "Require analytics_storage on every tag; advertising stays denied.",
       "Disable enhanced measurement, Google signals, advertising, user-provided data and automatic page views.",
-      "Inspect actual network payload and confirm one page_view per consented clean landing.",
+      "Inspect actual network payload and verify page_view, CTA intent and successful waitlist response; no automatic click/form collection.",
       "Do not publish or open source policy gate before FIX-19 approval."
     ]
   };
