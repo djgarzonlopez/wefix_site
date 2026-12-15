@@ -1,6 +1,7 @@
 // Account- and mode-scoped commerce service.
 import {randomUUID} from "node:crypto";
 import {paidSession} from "./stripe.mjs";
+import {checkoutMatches,findUnboundCheckout} from "./checkout-recovery.mjs";
 import {inspectPaymentRisk,holdPaymentRisk,riskReconciler} from "./payment-risk.mjs";
 const error=(status)=>Object.assign(new Error("Purchase could not be completed"),{status});
 export function purchases(pool,stripe,config,allocate,provision,origin,observe=()=>{}){
@@ -12,6 +13,16 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
       [id,user.id,user.subject,...scope])).rows[0];
     if(!p)throw error(404);
     return p;
+  }
+  async function discover(p){
+    if(p.session_id||!p.stripe_customer_id||(p.session_tracking_required&&!p.session_create_started_at))return p;
+    const session=await findUnboundCheckout(stripe,p,config.mode);
+    if(!session)return p;
+    const attached=(await pool.query("UPDATE wefix_purchases SET session_id=$2,updated_at=now() WHERE id=$1 AND stripe_account=$3 AND stripe_mode=$4 AND state='pending' AND (session_id IS NULL OR session_id=$2) RETURNING *",[p.id,session.id,...scope])).rows[0];
+    if(attached)return attached;
+    const current=(await pool.query("SELECT * FROM wefix_purchases WHERE id=$1 AND stripe_account=$2 AND stripe_mode=$3",[p.id,...scope])).rows[0];
+    if(!current||current.session_id&&current.session_id!==session.id)throw error(409);
+    return current;
   }
   async function customerFor(p,user){
     // Legacy purchases must retain the exact original Checkout Session
@@ -60,7 +71,7 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
         WHERE wefix_checkout_limits.window_start<=now()-interval '1 minute' OR wefix_checkout_limits.attempts<10
         RETURNING attempts`,[user.id,...scope]);
       if(limit.rowCount!==1)throw error(429);
-      await conn.query("INSERT INTO wefix_purchases(id,user_id,subject,email,package_id,price_id,credits,amount,currency,stripe_account,stripe_mode,customer_identity_required) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true) ON CONFLICT(id) DO NOTHING",
+      await conn.query("INSERT INTO wefix_purchases(id,user_id,subject,email,package_id,price_id,credits,amount,currency,stripe_account,stripe_mode,customer_identity_required,session_tracking_required) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,true) ON CONFLICT(id) DO NOTHING",
       [id,user.id,user.subject,user.email,pkg.id,pkg.price,pkg.credits,pkg.amount,pkg.currency,...scope]);
       await conn.query("COMMIT");
     }catch(err){await conn.query("ROLLBACK");throw err;}finally{conn.release();}
@@ -71,11 +82,17 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     // Never reissue a lost create request beyond Stripe's idempotency window.
     if(!p.session_id&&Date.now()-new Date(p.created_at).getTime()>23*3600000)throw error(409);
     p=await customerFor(p,user);
+    if(!p.session_id){
+      // Persist the remote-create boundary before Stripe I/O. A cancellation
+      // may safely release a new reservation only if this marker is absent.
+      const marked=await pool.query("UPDATE wefix_purchases SET session_create_started_at=coalesce(session_create_started_at,now()) WHERE id=$1 AND stripe_account=$2 AND stripe_mode=$3 AND state='pending' AND session_id IS NULL AND created_at>now()-interval '23 hours'",[p.id,...scope]);
+      if(marked.rowCount!==1){
+        p=await owned(id,user);
+        if(p.state!=="pending"||!p.session_id)throw error(409);
+      }
+    }
     const s=p.session_id?await stripe.session(p.session_id):await stripe.create(p,origin);
-    if(!/^cs_(test|live)_[A-Za-z0-9]+$/.test(s.id||"")||!s.id.startsWith("cs_"+config.mode+"_")||
-      s.client_reference_id!==p.id||s.metadata?.wefix_purchase_id!==p.id||s.mode!=="payment"||
-      s.livemode!==(config.mode==="live")||s.amount_total!==p.amount||s.currency!==p.currency||
-      (p.stripe_customer_id&&s.customer!==p.stripe_customer_id)||s.payment_status!=="unpaid"||
+    if(!checkoutMatches(p,s,config.mode)||s.payment_status!=="unpaid"||
       s.status!=="open"||typeof s.client_secret!=="string")throw error(409);
     const updated=await pool.query("UPDATE wefix_purchases SET session_id=$2,updated_at=now() WHERE id=$1 AND state='pending' AND (session_id IS NULL OR session_id=$2)",[p.id,s.id]);
     if(updated.rowCount!==1)throw error(409);
@@ -93,9 +110,10 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     if(owner&&(p.user_id!==owner.id||p.subject!==owner.subject))throw error(404);
     if(s.id!==sessionId||p.session_id&&p.session_id!==sessionId)throw error(409);
     if(s.status==="expired"&&s.payment_status==="unpaid"){
-      if(s.mode!=="payment"||s.livemode!==(config.mode==="live")||s.client_reference_id!==p.id||
-        s.amount_total!==p.amount||s.currency!==p.currency||(p.stripe_customer_id&&s.customer!==p.stripe_customer_id))throw error(409);
-      await pool.query("UPDATE wefix_purchases SET state='expired',updated_at=now() WHERE id=$1 AND state='pending' AND session_id=$2",[p.id,sessionId]);
+      if(!checkoutMatches(p,s,config.mode))throw error(409);
+      // Signed expiry can arrive after Stripe creation succeeded but before
+      // our original request managed to persist the Session ID.
+      await pool.query("UPDATE wefix_purchases SET state='expired',session_id=$2,updated_at=now() WHERE id=$1 AND state='pending' AND (session_id IS NULL OR session_id=$2)",[p.id,sessionId]);
       return false;
     }
     if(s.status!=="complete"||s.payment_status!=="paid")return false;
@@ -127,15 +145,47 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     return publicPurchase(p);
   }
   async function recover(id,user){
-    const p=await owned(id,user);
-    if(p.state!=="pending")return {...publicPurchase(p),resumable:false};
-    if(!p.session_id)return {...publicPurchase(p),resumable:Date.now()-new Date(p.created_at).getTime()<23*3600000};
+    let p=await owned(id,user);
+    const result=(row,resumable=false,cancellable=false)=>({...publicPurchase(row),resumable,cancellable});
+    if(p.state!=="pending")return result(p);
+    if(!p.session_id)p=await discover(p);
+    if(p.state!=="pending")return result(p);
+    if(!p.session_id){
+      const neverStarted=p.session_tracking_required===true&&!p.session_create_started_at;
+      return result(p,Date.now()-new Date(p.created_at).getTime()<23*3600000,neverStarted);
+    }
     await reconcile(p.session_id,user,p.id);
     const current=await owned(id,user);
-    if(current.state!=="pending")return {...publicPurchase(current),resumable:false};
+    if(current.state!=="pending")return result(current);
     const s=await stripe.session(current.session_id);
-    const valid=s.id===current.session_id&&s.livemode===(config.mode==="live")&&s.mode==="payment"&&s.client_reference_id===current.id&&s.metadata?.wefix_purchase_id===current.id&&s.amount_total===current.amount&&s.currency===current.currency&&(!current.stripe_customer_id||s.customer===current.stripe_customer_id);
-    return {...publicPurchase(current),resumable:valid&&s.status==="open"&&s.payment_status==="unpaid"&&typeof s.client_secret==="string"};
+    const open=checkoutMatches(current,s,config.mode)&&s.status==="open"&&s.payment_status==="unpaid";
+    return result(current,open&&typeof s.client_secret==="string",open);
+  }
+  async function cancel(id,user){
+    let p=await owned(id,user);
+    if(p.state!=="pending")return publicPurchase(p);
+    if(!p.session_id&&p.session_tracking_required===true&&!p.session_create_started_at){
+      // Atomic against start's marker: no remote Session creation could have
+      // begun if this transition succeeds. Legacy rows cannot use this path.
+      const closed=await pool.query("UPDATE wefix_purchases SET state='expired',updated_at=now() WHERE id=$1 AND stripe_account=$2 AND stripe_mode=$3 AND state='pending' AND session_tracking_required AND session_id IS NULL AND session_create_started_at IS NULL",[p.id,...scope]);
+      p=await owned(id,user);
+      if(closed.rowCount===1||p.state!=="pending")return publicPurchase(p);
+    }
+    if(!p.session_id)p=await discover(p);
+    if(p.state!=="pending")return publicPurchase(p);
+    if(!p.session_id)throw error(409);
+    await stripe.account();
+    const s=await stripe.session(p.session_id);
+    if(!checkoutMatches(p,s,config.mode))throw error(409);
+    if(s.status==="open"&&s.payment_status==="unpaid"){
+      // Stripe owns the race against an in-flight payment. A lost response
+      // or rejected expiry is resolved by re-reading the authoritative state.
+      try{await stripe.expire(s.id,p.id);}catch{}
+    }
+    await reconcile(p.session_id,user,p.id);
+    const current=await owned(id,user);
+    if(current.state==="pending")throw error(409);
+    return publicPurchase(current);
   }
   async function history(user){
     const result=await pool.query("SELECT * FROM wefix_purchases WHERE user_id=$1 AND subject=$2 AND stripe_account=$3 AND stripe_mode=$4 ORDER BY created_at DESC,id DESC LIMIT 50",
@@ -193,20 +243,21 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     return reconcile(event.data.object.id);
   }
   async function reconcilePendingOne(){
-    // Never create a checkout in the background. Only recover sessions
-    // already persisted by checkout creation; lost-create cases remain
-    // recoverable through the original idempotency key or signed webhook.
+    // Never create a checkout in the background. Discover only existing
+    // provider Sessions for an attached Customer when creation may have begun.
     const p=(await pool.query(`WITH candidate AS (
-      SELECT id FROM wefix_purchases WHERE state='pending' AND session_id IS NOT NULL
+      SELECT id FROM wefix_purchases WHERE state='pending'
+        AND (session_id IS NOT NULL OR (stripe_customer_id IS NOT NULL AND (NOT session_tracking_required OR session_create_started_at IS NOT NULL)))
         AND stripe_account=$1 AND stripe_mode=$2 AND reconcile_after<=now()
       ORDER BY reconcile_after,id FOR UPDATE SKIP LOCKED LIMIT 1
-    ) UPDATE wefix_purchases p SET reconcile_after=now()+interval '2 minutes',reconcile_attempts=reconcile_attempts+1
-      FROM candidate WHERE p.id=candidate.id RETURNING p.id,p.session_id,p.reconcile_attempts`,scope)).rows[0];
+    ) UPDATE wefix_purchases p SET reconcile_after=now()+interval '3 minutes',reconcile_attempts=reconcile_attempts+1
+      FROM candidate WHERE p.id=candidate.id RETURNING p.*`,scope)).rows[0];
     if(!p)return false;
     try{
-      await reconcile(p.session_id,null,p.id);
+      const current=p.session_id?p:await discover(p);
+      if(current.state==="pending"&&current.session_id)await reconcile(current.session_id,null,p.id);
       observe("reconciliation","success");
-      await pool.query("UPDATE wefix_purchases SET reconcile_after=now()+interval '2 minutes' WHERE id=$1 AND state='pending' AND reconcile_attempts=$2",[p.id,p.reconcile_attempts]);
+      await pool.query("UPDATE wefix_purchases SET reconcile_after=now()+CASE WHEN session_id IS NULL THEN interval '15 minutes' ELSE interval '2 minutes' END WHERE id=$1 AND state='pending' AND reconcile_attempts=$2",[p.id,p.reconcile_attempts]);
     }catch{
       observe("reconciliation","retry");
       await pool.query("UPDATE wefix_purchases SET reconcile_after=now()+interval '5 minutes' WHERE id=$1 AND state='pending' AND reconcile_attempts=$2",[p.id,p.reconcile_attempts]);
@@ -243,5 +294,5 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     }
     return true;
   }
-  return {start,owned,status,returnStatus,outstanding,recover,history,receipt,reconcile,webhook,reconcilePendingOne,retryOne,reconcileRiskOne:riskReconciler(pool,stripe,config,observe),newPurchaseId:randomUUID};
+  return {start,owned,status,returnStatus,outstanding,recover,cancel,history,receipt,reconcile,webhook,reconcilePendingOne,retryOne,reconcileRiskOne:riskReconciler(pool,stripe,config,observe),newPurchaseId:randomUUID};
 }
