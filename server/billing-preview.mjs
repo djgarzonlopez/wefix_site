@@ -1,5 +1,4 @@
-// Candidate only: register explicitly after native processing and sandbox admission.
-// Never mount this router in the existing hosting-only release.
+// Shared website payment routes. Test payments never reach the remote ledger.
 import express from "express";
 import {BillingMetrics,billingExposition} from "./billing-metrics.mjs";
 import {fileURLToPath} from "node:url";
