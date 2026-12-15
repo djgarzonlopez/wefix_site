@@ -1,11 +1,15 @@
 import { betterAuth } from "better-auth";
 import { fromNodeHeaders } from "better-auth/node";
 import pg from "pg";
-import { randomUUID } from "node:crypto";
+import { randomUUID,randomBytes } from "node:crypto";
+import {magicLink} from "better-auth/plugins";
+import {engineConfigured,sendSigninLink} from "./engine.mjs";
 import { origin, required, isProduction, validateEnvironment } from "./config.mjs";
 validateEnvironment();
 export const pool = new pg.Pool({connectionString: required("DATABASE_URL"), max: 10});
+export const nativeEmailEnabled=process.env.WEFIX_NATIVE_EMAIL_AUTH==="true"&&engineConfigured();
 export const auth = betterAuth({
+  plugins:nativeEmailEnabled?[magicLink({expiresIn:900,storeToken:"hashed",generateToken:()=>randomBytes(32).toString("base64url"),sendMagicLink:async({email,token})=>{await sendSigninLink(email,token);}})]:[],
   appName: "WeFix",
   baseURL: origin,
   basePath: "/api/auth",
@@ -36,7 +40,8 @@ export async function identity(req) {
   if (!user || user.emailVerified !== true || !user.id || !user.email) return null;
   // Never accept provider identity or account ID from the browser.
   const result = await pool.query('SELECT "accountId" FROM "account" WHERE "userId"=$1 AND "providerId"=$2 LIMIT 2', [user.id,"google"]);
-  if (result.rows.length !== 1 || typeof result.rows[0].accountId !== "string" ||
-      !/^[A-Za-z0-9_-]{1,255}$/.test(result.rows[0].accountId)) return null;
-  return {id:user.id, email:user.email, name:user.name || "WeFix customer", subject:result.rows[0].accountId, sessionId:session.session.id};
+  if(result.rows.length>1)return null;
+  const subject=result.rows.length===1?result.rows[0].accountId:nativeEmailEnabled&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(user.id)?"email:"+user.id:null;
+  if(typeof subject!=="string"||(!/^[A-Za-z0-9_-]{1,255}$/.test(subject)&&!/^email:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(subject)))return null;
+  return {id:user.id,email:user.email,name:user.name||"WeFix customer",subject,sessionId:session.session.id};
 }
