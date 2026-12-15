@@ -16,6 +16,7 @@ function renderStatus(p){
   if(p.state==="fulfilled"){sessionStorage.removeItem(key);say("Payment verified. Your credits are available.");}
   else if(p.state==="paid")say("Payment verified. Your credits are being added.");
   else if(p.state==="review")say("Your payment requires review. Do not pay again.");
+  else if(p.state==="expired"){sessionStorage.removeItem(key);say("This checkout expired without payment. Return to your account to start again.");}
   else say("Payment is not yet verified. Check status before trying again.");
 }
 async function check(){
