@@ -48,6 +48,7 @@ WEBSITE = (
     "MAI_LOGS_ENVIRONMENT",
     "STRIPE_MODE", "STRIPE_ACCOUNT_ID", "STRIPE_PUBLISHABLE_KEY",
     "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "WEFIX_CREDIT_PACKAGES",
+    "GTM_CONTAINER_ID",
 )
 METRICS = (
     "MAI_METRICS_TOKEN", "MAI_OBSERVABILITY_HOST", "MAI_OBSERVABILITY_ENVIRONMENT",
@@ -129,8 +130,11 @@ def validate_stripe(c):
 
 
 def validate_config(c):
-    require(isinstance(c, dict) and set(c) == KEYS, "Unexpected runtime key inventory")
+    require(isinstance(c, dict) and set(c) in (KEYS, KEYS - {"GTM_CONTAINER_ID"}), "Unexpected runtime key inventory")
     for key in sorted(KEYS):
+        if key == "GTM_CONTAINER_ID":
+            require(c.get(key, "") == "" or matches(r"GTM-[A-Z0-9]{4,20}", c.get(key)), "Invalid GTM container ID")
+            continue
         if key == "WEFIX_CREDIT_PACKAGES":
             continue
         require(isinstance(c[key], str) and VALUE.fullmatch(c[key]), "Missing or unsafe setting: " + key)
@@ -195,7 +199,7 @@ def render_config(c):
     def env(keys):
         # Canonical compact JSON contains only validated literals. Single
         # quotes prevent Docker Compose dotenv interpolation.
-        return "".join(f"{key}={c[key]}\n" if key != "WEFIX_CREDIT_PACKAGES" else key+"='"+json.dumps(json.loads(c[key]),separators=(",",":"))+"'\n" for key in keys)
+        return "".join(f"{key}={c.get(key, '')}\n" if key != "WEFIX_CREDIT_PACKAGES" else key+"='"+json.dumps(json.loads(c[key]),separators=(",",":"))+"'\n" for key in keys)
     db = "DATABASE_URL=postgresql://wefix:" + urllib.parse.quote(c["POSTGRES_PASSWORD"], safe="") + "@db:5432/wefix\n"
     return {"website.env": env(WEBSITE)+db, "observability.env": env(METRICS), "logs.env": env(LOGS)}
 
