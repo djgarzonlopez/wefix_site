@@ -21,13 +21,16 @@ const telemetry=new Telemetry();
 const routeGroup=p=>p.startsWith("/api/auth/")?"auth":p.startsWith("/help/conversations")?"support":p.startsWith("/help")?"help":(p.startsWith("/api/wefix/")||p.startsWith("/api/wefix-media/"))?"processing":p.startsWith("/api/waitlist")?"waitlist":p.startsWith("/app")?"app":"website";
 app.use((req,res,next)=>{
   const started=performance.now(),group=routeGroup(req.path);
+  const requestId=randomUUID();
+  res.locals.requestId=requestId;
+  res.set("X-Request-ID",requestId);
   // Retain the incumbent public waitlist only on the marketing page.
   const legacyWaitlist=req.path==="/"||req.path==="/index.html"?" https://djgl.lol/wefix/api/waitlist":"";
   res.set({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Permissions-Policy":"camera=(), microphone=(), geolocation=()",
     "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'"+legacyWaitlist+"; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"});
   res.on("finish",()=>{
     if(req.path==="/metrics"||req.path.startsWith("/metrics/")||req.path==="/healthz"||req.path==="/readyz"||req.path.startsWith("/health/"))return;
-    const line=telemetry.observe(group,res.statusCode,performance.now()-started,logsConfigured());
+    const line=telemetry.observe(group,res.statusCode,performance.now()-started,logsConfigured(),requestId);
     if(line)console.log(line);
   });
   next();
@@ -239,8 +242,8 @@ app.use((err,req,res,next)=>{
   if(res.headersSent)return next(err);
   const status=err instanceof NotFound?404:err.status===413?413:[400,402,403,404,409,429].includes(err.status)?err.status:503;
   noStore(res);
-  if(req.path.startsWith("/api/"))return res.status(status).json({error:status===404?"Not found":status===429?"Please try again later":"Unable to complete the request"});
-  res.status(status).send(page(status===404?"Not found":"Temporarily unavailable",'<h1>'+(status===404?"Page not found":status===429?"Please try again later":"We could not complete that request")+'</h1><p><a href="/help">Return to Help Centre</a> or email <a href="mailto:support@wefix.pics">support@wefix.pics</a>.</p>',{privatePage:req.path.startsWith("/help/conversations")}));
+  if(req.path.startsWith("/api/"))return res.status(status).json({error:status===404?"Not found":status===429?"Please try again later":"Unable to complete the request",...(status>=500?{reference:res.locals.requestId}:{})});
+  res.status(status).send(page(status===404?"Not found":"Temporarily unavailable",'<h1>'+(status===404?"Page not found":status===429?"Please try again later":"We could not complete that request")+'</h1>'+(status>=500?'<p>If you contact support, please include this reference: <code>'+esc(res.locals.requestId)+'</code>.</p>':'')+'<p><a href="/help">Return to Help Centre</a> or email <a href="mailto:support@wefix.pics">support@wefix.pics</a>.</p>',{privatePage:req.path.startsWith("/help/conversations")}));
 });
 const server=app.listen(Number(process.env.PORT||3000),"0.0.0.0",()=>console.log(JSON.stringify({event:"ready",service:"wefix-website",product:"wefix"})));
 server.requestTimeout=60000;server.headersTimeout=15000;
