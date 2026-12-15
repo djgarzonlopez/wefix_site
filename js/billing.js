@@ -1,7 +1,7 @@
 import {loadStripeJs,initialise,appearance,confirmPayment} from "./stripe-checkout.js";
 const $=id=>document.getElementById(id);
 const say=message=>{$("billing-status").textContent=message;};
-const key="wefix-sandbox-checkout-v1";
+let key,mode;
 let attempt,quote,actions,element,busy=false,confirmed=false;
 const validId=v=>typeof v==="string"&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
 function remember(value){sessionStorage.setItem(key,JSON.stringify(value));attempt=value;}
@@ -13,7 +13,7 @@ async function api(path,body){
 function renderStatus(p){
   $("payment").hidden=true;$("packages").hidden=true;$("retry").hidden=true;
   $("check-status").hidden=!["pending","paid"].includes(p.state);
-  if(p.state==="fulfilled"){sessionStorage.removeItem(key);say("Payment verified. Your credits are available.");}
+  if(p.state==="fulfilled"){sessionStorage.removeItem(key);say(mode==="test"?"Test payment verified. Test credits recorded; no spendable credits added.":"Payment verified. Your credits are available.");}
   else if(p.state==="paid")say("Payment verified. Your credits are being added.");
   else if(p.state==="review")say("Your payment requires review. Do not pay again.");
   else if(p.state==="expired"){sessionStorage.removeItem(key);say("This checkout expired without payment. Return to your account to start again.");}
@@ -32,7 +32,7 @@ async function start(pkg){
   try{
     if(!attempt)remember({packageId:pkg.id,purchaseId:crypto.randomUUID()});
     quote=await api("checkout",{packageId:attempt.packageId,purchaseId:attempt.purchaseId});
-    if(quote.id!==attempt.purchaseId||quote.amount!==pkg.amount||quote.currency!==pkg.currency||quote.credits!==pkg.credits||!/^cs_test_[A-Za-z0-9]+$/.test(quote.sessionId))throw Error("Quote mismatch");
+    if(quote.id!==attempt.purchaseId||quote.amount!==pkg.amount||quote.currency!==pkg.currency||quote.credits!==pkg.credits||!new RegExp("^cs_"+mode+"_[A-Za-z0-9]+$").test(quote.sessionId))throw Error("Quote mismatch");
     remember({...attempt,sessionId:quote.sessionId});
     const sdk=await loadStripeJs(),style=getComputedStyle(document.documentElement);
     element?.destroy();
@@ -64,12 +64,12 @@ $("pay").onclick=async()=>{
 };
 (async()=>{
   try{
+    const data=await api("packages");if(!["test","live"].includes(data.mode)||!/^acct_[A-Za-z0-9]+$/.test(data.account)||!Array.isArray(data.packages))throw Error();
+    mode=data.mode;key="wefix-checkout-v2-"+data.account+"-"+mode;catalogue=data.packages;
     const returned=new URL(location.href).searchParams.get("session_id");
-    if(returned){history.replaceState(null,"",location.pathname);if(!/^cs_test_[A-Za-z0-9]+$/.test(returned))throw Error();const p=await api("return",{sessionId:returned});remember({purchaseId:p.id,packageId:p.packageId,sessionId:returned,confirming:true});confirmed=true;renderStatus(p);return;}
+    if(returned){if(!new RegExp("^cs_"+mode+"_[A-Za-z0-9]+$").test(returned))throw Error();const p=await api("return",{sessionId:returned});history.replaceState(null,"",location.pathname);remember({purchaseId:p.id,packageId:p.packageId,sessionId:returned,confirming:true});confirmed=true;renderStatus(p);return;}
     const stored=JSON.parse(sessionStorage.getItem(key)||"null");
     if(stored&&validId(stored.purchaseId)&&typeof stored.packageId==="string")attempt=stored;
-    const data=await api("packages");if(data.mode!=="test"||!Array.isArray(data.packages))throw Error();
-    catalogue=data.packages;
     if(attempt?.confirming){confirmed=true;await check();return;}
     if(attempt){const pkg=catalogue.find(p=>p.id===attempt.packageId);if(pkg){await start(pkg);return;}throw Error();}
     for(const pkg of catalogue){

@@ -17,7 +17,7 @@ test("snapshot is scoped and failure never reports empty queues",async()=>{
   assert.match(out,/wefix_billing_purchases{state="paid"} 2/);
   assert.match(out,/wefix_billing_oldest_state_seconds{state="paid"} 301/);
   assert.match(out,/wefix_billing_purchases{state="review"} 0/);
-  await assert.rejects(billingSnapshot(pool,{...config,mode:"live"}));
+  await assert.rejects(billingSnapshot(pool,{...config,mode:"invalid"}));
   const failed=await billingExposition({query:async()=>{throw Error("database");}},config,new BillingMetrics());
   assert.match(failed,/wefix_billing_snapshot_up 0/);
   assert.doesNotMatch(failed,/wefix_billing_purchases{/);

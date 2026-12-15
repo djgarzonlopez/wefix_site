@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {billingWorker} from "../server/billing-worker.mjs";
 const config={mode:"test"};
-test("worker rejects live mode and invalid limits",()=>{
+test("worker rejects invalid mode and invalid limits",()=>{
   const service={retryOne:async()=>false,reconcilePendingOne:async()=>false};
-  assert.throws(()=>billingWorker({config:{mode:"live"},service}));
+  assert.throws(()=>billingWorker({config:{mode:"invalid"},service}));
   assert.throws(()=>billingWorker({config,service,intervalMs:1}));
   assert.throws(()=>billingWorker({config,service,batchSize:51}));
 });

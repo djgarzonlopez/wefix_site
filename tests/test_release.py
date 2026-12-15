@@ -24,6 +24,9 @@ def fixture():
         "MAI_OBSERVABILITY_HOST":"wefix-website-01","MAI_OBSERVABILITY_ENVIRONMENT":"production",
         "MAI_REMOTE_WRITE_URL":"https://prometheus-prod-72-prod-eu-west-4.grafana.net/api/prom/push",
         "MAI_GRAFANA_METRICS_USER":"3851503","MAI_GRAFANA_METRICS_TOKEN":"glc_"+"g"*64,
+        "STRIPE_MODE":"test","STRIPE_ACCOUNT_ID":"acct_1UmxSAPYrEcG2Oxt",
+        "STRIPE_PUBLISHABLE_KEY":"pk_test_fixture","STRIPE_SECRET_KEY":"sk_test_fixture","STRIPE_WEBHOOK_SECRET":"whsec_fixture",
+        "WEFIX_CREDIT_PACKAGES":'[{"id":"small","price":"price_Fixture","credits":10,"amount":100,"currency":"eur"}]',
         "MAI_LOGS_HOST":"wefix-website-01","MAI_LOGS_ENVIRONMENT":"production",
         "MAI_LOKI_URL":"https://logs-prod-050-prod-eu-west-4.grafana.net/loki/api/v1/push",
         "MAI_GRAFANA_LOGS_USER":"1921419","MAI_GRAFANA_LOGS_TOKEN":"glc_"+"h"*64,
@@ -43,11 +46,17 @@ class ReleaseContract(unittest.TestCase):
         self.assertNotIn(c["BETTER_AUTH_SECRET"],out["logs.env"])
         self.assertIn(c["MAI_METRICS_TOKEN"],out["observability.env"])
         self.assertIn(c["MAI_LOGS_TOKEN"],out["logs.env"])
+        self.assertIn("STRIPE_MODE=test\n",out["website.env"])
+        self.assertIn("WEFIX_CREDIT_PACKAGES=\'[",out["website.env"])
+        self.assertNotIn(c["STRIPE_SECRET_KEY"],out["observability.env"])
+        self.assertNotIn(c["STRIPE_WEBHOOK_SECRET"],out["logs.env"])
         self.assertNotIn("MAI_WEFIX_CONTROL_URL",out["website.env"])
         self.assertNotIn("MAI_WEFIX_SERVICE_SECRET",out["website.env"])
 
     def test_bad_values_are_rejected_without_echoing_secrets(self):
         for k,v in [
+            ("STRIPE_MODE","live"),("STRIPE_SECRET_KEY","sk_live_fixture"),
+            ("WEFIX_CREDIT_PACKAGES","[]"),("STRIPE_ACCOUNT_ID","acct_other"),
             ("CHATWOOT_ACCOUNT_ID","4"),("CHATWOOT_INBOX_ID","6"),
             ("MAI_SUPPORT_CREDENTIAL_ADMISSION","v2:"+"0"*64),
             ("MAI_WEFIX_CONTROL_URL","https://djgl.lol/app"),

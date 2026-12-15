@@ -1,7 +1,6 @@
-// Explicitly started by a future sandbox deployment only. Importing does not
-// schedule anything, open connections or modify the production application.
+// Explicitly started by the website runtime. Importing has no side effects.
 export function billingWorker({config,service,intervalMs=15000,batchSize=10,onError=()=>{}}){
-  if(config?.mode!=="test"||typeof service?.reconcilePendingOne!=="function"||typeof service?.retryOne!=="function"||
+  if(!["test","live"].includes(config?.mode)||typeof service?.reconcilePendingOne!=="function"||typeof service?.retryOne!=="function"||
     !Number.isSafeInteger(intervalMs)||intervalMs<1000||intervalMs>300000||
     !Number.isSafeInteger(batchSize)||batchSize<1||batchSize>50)throw Error("Invalid sandbox billing worker configuration");
   let running=false,timer=null,active=null;

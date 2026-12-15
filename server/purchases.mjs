@@ -1,4 +1,4 @@
-// Unmounted commerce foundation. Do not call from public hosting routes.
+// Account- and mode-scoped commerce service.
 import {randomUUID} from "node:crypto";
 import {paidSession} from "./stripe.mjs";
 const error=(status)=>Object.assign(new Error("Purchase could not be completed"),{status});
@@ -22,6 +22,7 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
       await conn.query("BEGIN");
       await conn.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["wefix-account:"+user.id]);
       if((await conn.query("SELECT 1 FROM wefix_account_deletions WHERE user_id=$1",[user.id])).rowCount)throw error(409);
+      if((await conn.query("SELECT 1 FROM wefix_purchases WHERE user_id=$1 AND stripe_account=$2 AND stripe_mode=$3 AND state IN (\'pending\',\'paid\') AND id<>$4 LIMIT 1",[user.id,...scope,id])).rowCount)throw error(409);
       await conn.query("INSERT INTO wefix_purchases(id,user_id,subject,email,package_id,price_id,credits,amount,currency,stripe_account,stripe_mode) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(id) DO NOTHING",
       [id,user.id,user.subject,user.email,pkg.id,pkg.price,pkg.credits,pkg.amount,pkg.currency,...scope]);
       await conn.query("COMMIT");

@@ -167,3 +167,7 @@ FIX-54, FIX-56 and the relevant product launch tickets.
 ## Hosting-only parity
 
 See [migration parity](migration-parity.md) for the incumbent landing-page contract and independent processing cutover. The original CTA and waitlist endpoints are deliberately retained for this migration. Do not activate the control bridge solely for the hosting change.
+
+## Stripe on the first website release
+
+The existing protected `production` environment supplies STRIPE_MODE, STRIPE_ACCOUNT_ID, STRIPE_PUBLISHABLE_KEY, WEFIX_CREDIT_PACKAGES as variables and STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET as secrets. The enrolled root receiver must be the reviewed version supporting this expanded exact inventory; do not install the older receiver. The first release accepts only the WeFix test account. The same website mounts billing and starts reconciliation; test credit receipts are stored locally, never granted to the incumbent processing service. Live payment admission and the native processing cutover require separate review and deployment credential inventory updates. The current incumbent photo tool remains unchanged. Use `/billing/checkout` for authenticated UAT, `/billing/history` for history, and `https://wefix.pics/api/stripe/webhook` for account-only snapshot events pinned to 2026-06-24.dahlia. Register the webhook in test mode and place its signing secret in the protected environment before deploying. Public DNS/edge and actual signed event delivery still require acceptance.

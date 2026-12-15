@@ -29,7 +29,8 @@ export function appearance(read){
     borderRadius:"12px",fontFamily:"system-ui, sans-serif",spacingUnit:"4px"}};
 }
 export async function initialise(factory,quote,style){
-  if(!/^pk_test_[A-Za-z0-9]+$/.test(quote.publishableKey)||!/^cs_test_[A-Za-z0-9]+_secret_[A-Za-z0-9]+$/.test(quote.clientSecret))throw Error("Invalid sandbox checkout");
+  const mode=/^pk_(test|live)_[A-Za-z0-9]+$/.exec(quote.publishableKey)?.[1];
+  if(!mode||!new RegExp("^cs_"+mode+"_[A-Za-z0-9]+_secret_[A-Za-z0-9]+$").test(quote.clientSecret))throw Error("Invalid checkout");
   const checkout=factory(quote.publishableKey).initCheckoutElementsSdk({clientSecret:quote.clientSecret,elementsOptions:{appearance:style}});
   const result=await checkout.loadActions();
   if(result.type!=="success")throw Error("Payment form unavailable");
