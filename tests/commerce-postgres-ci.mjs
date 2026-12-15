@@ -1,0 +1,107 @@
+// Runs only against the dedicated disposable CI PostgreSQL service.
+// Provider calls are in-memory fixtures; all purchase SQL is real.
+import test from "node:test";
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import pg from "pg";
+import {migratePurchases} from "../server/purchase-schema.mjs";
+import {migrateAccountDeletion,requestDeletion} from "../server/account-deletion.mjs";
+import {migrateSandboxCredits,sandboxCredits} from "../server/sandbox-credit-ledger.mjs";
+import {purchases} from "../server/purchases.mjs";
+
+const connectionString=process.env.WEFIX_COMMERCE_CI_DATABASE;
+if(connectionString!=="postgresql://wefix:wefix@localhost:5432/wefix")throw Error("Dedicated CI database required");
+test("PostgreSQL purchase lifecycle, concurrent checkout and exactly-once sandbox credits",async()=>{
+  const schema="commerce_ci_"+randomUUID().replaceAll("-","");
+  const admin=new pg.Pool({connectionString});
+  let pool;
+  try{
+    await admin.query("CREATE SCHEMA "+schema);
+    pool=new pg.Pool({connectionString,options:"-c search_path="+schema,max:12});
+    await migratePurchases(pool);
+    await migratePurchases(pool);
+    await migrateAccountDeletion(pool);
+    await migrateSandboxCredits(pool);
+    await pool.query('CREATE TABLE "session" ("userId" text)');
+    const config={account:"acct_ciFixture",mode:"test",publishable:"pk_test_ciFixture",packages:[{id:"small",price:"price_CiFixture",amount:100,currency:"eur",credits:10}]};
+    const user={id:"customer",subject:"verified-subject",email:"fixture@example.invalid"};
+    const other={id:"other",subject:"other-subject",email:"other@example.invalid"};
+    const sessions=new Map(),customers=new Map();
+    let creates=0,allocations=0;
+    const stripe={
+      account:async()=>{},price:async()=>{},
+      createCustomer:async row=>{
+        if(!customers.has(row.reference))customers.set(row.reference,{id:"cus_"+row.reference.replaceAll("-",""),livemode:false,metadata:{wefix_customer_ref:row.reference}});
+        return customers.get(row.reference);
+      },
+      customer:async id=>[...customers.values()].find(c=>c.id===id),
+      create:async p=>{
+        creates++;
+        const sessionId="cs_test_"+p.id.replaceAll("-","");
+        if(!sessions.has(sessionId))sessions.set(sessionId,{id:sessionId,mode:"payment",status:"open",payment_status:"unpaid",livemode:false,customer:p.stripe_customer_id,client_reference_id:p.id,metadata:{wefix_purchase_id:p.id},amount_total:p.amount,currency:p.currency,client_secret:sessionId+"_secret_fixture"});
+        return sessions.get(sessionId);
+      },
+      session:async id=>structuredClone(sessions.get(id)),
+      items:async()=>({has_more:false,data:[{quantity:1,price:{id:"price_CiFixture"},amount_total:100}]}),
+      paymentIntent:async id=>{
+        const s=[...sessions.values()].find(x=>x.payment_intent===id);
+        return {id,status:"succeeded",livemode:false,customer:s.customer,metadata:s.metadata,amount_received:100,currency:"eur",latest_charge:{id:"ch_fixture",payment_intent:id,paid:true,status:"succeeded",amount:100,currency:"eur",livemode:false,amount_refunded:0,disputed:false}};
+      }
+    };
+    const ledger=sandboxCredits(pool,config);
+    const svc=purchases(pool,stripe,config,async p=>{
+      allocations++;
+      const result=await ledger(p);
+      if(allocations===1)throw Error("simulated lost allocation response");
+      return result;
+    },async()=>{},"https://wefix.pics");
+    const attempts=await Promise.allSettled(Array.from({length:6},()=>svc.start(user,"small",randomUUID())));
+    const successes=attempts.filter(x=>x.status==="fulfilled");
+    assert.equal(successes.length,1);
+    assert.ok(attempts.filter(x=>x.status==="rejected").every(x=>x.reason.status===409));
+    assert.equal(creates,1);
+    const q=successes[0].value;
+    assert.equal((await svc.outstanding(user)).id,q.id);
+    assert.equal(await svc.outstanding(other),null);
+    await assert.rejects(svc.recover(q.id,other),{status:404});
+    assert.equal((await svc.recover(q.id,user)).resumable,true);
+    const count=async(table)=>(await pool.query("SELECT count(*)::int AS n FROM "+table)).rows[0].n;
+    assert.equal(await count("wefix_purchases"),1);
+    // Keep requests within a deterministic fixture window.
+    await pool.query("UPDATE wefix_checkout_limits SET window_start=now(),attempts=10 WHERE user_id=$1",[user.id]);
+    await assert.rejects(svc.start(user,"small",q.id),{status:429});
+    assert.equal(creates,1);
+    await pool.query("UPDATE wefix_checkout_limits SET window_start=now()-interval '2 minutes' WHERE user_id=$1",[user.id]);
+    assert.equal((await svc.start(user,"small",q.id)).sessionId,q.sessionId);
+    const session=sessions.get(q.sessionId);
+    Object.assign(session,{status:"complete",payment_status:"paid",payment_intent:"pi_fixture"});
+    const event={id:"evt_fixture",type:"checkout.session.completed",livemode:false,data:{object:{id:q.sessionId}}};
+    await Promise.all(Array.from({length:5},()=>svc.webhook(event)));
+    assert.equal((await svc.status(q.id,user)).state,"paid");
+    assert.equal(await count("wefix_sandbox_credit_receipts"),0);
+    const lease=await Promise.all(Array.from({length:5},()=>svc.retryOne()));
+    assert.equal(lease.filter(Boolean).length,1);
+    assert.equal(allocations,1);
+    assert.equal((await svc.status(q.id,user)).state,"paid");
+    assert.equal(await count("wefix_sandbox_credit_receipts"),1);
+    await pool.query("UPDATE wefix_purchases SET next_attempt_at=now() WHERE id=$1",[q.id]);
+    await Promise.all(Array.from({length:5},()=>svc.retryOne()));
+    assert.equal(allocations,2);
+    assert.equal((await svc.status(q.id,user)).state,"fulfilled");
+    assert.equal(await count("wefix_sandbox_credit_receipts"),1);
+    assert.equal((await pool.query("SELECT credits FROM wefix_sandbox_credit_receipts")).rows[0].credits,10);
+    await svc.webhook(event);
+    assert.equal(await svc.retryOne(),false);
+    const next=await svc.start(user,"small",randomUUID());
+    Object.assign(sessions.get(next.sessionId),{status:"expired",payment_status:"unpaid"});
+    assert.equal((await svc.recover(next.id,user)).state,"expired");
+    const final=await svc.start(user,"small",randomUUID());
+    const deletion=await requestDeletion(pool,user);
+    assert.equal(deletion.state,"financial_review");
+    await assert.rejects(svc.start(user,"small",final.id),{status:409});
+    assert.equal(await count("wefix_sandbox_credit_receipts"),1);
+  }finally{
+    try{if(pool)await pool.end();await admin.query("DROP SCHEMA IF EXISTS "+schema+" CASCADE");}
+    finally{await admin.end();}
+  }
+});
