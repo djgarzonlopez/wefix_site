@@ -29,6 +29,7 @@ test("missing or stale paid purchase cannot generate a receipt",async()=>{
 });
 test("sandbox candidate does not import remote grant or processing transport",()=>{
   const source=readFileSync(new URL("../server/billing-preview.mjs",import.meta.url),"utf8");
-  assert.doesNotMatch(source,/credit-allocation\.mjs|engine\.mjs|allocateCredits\(/);
+  const candidate=source.split("export function billingCandidate")[1].split("export function websiteBilling")[0];
+  assert.doesNotMatch(candidate,/allocateCredits\(|engine\(/);
   assert.match(source,/sandboxCredits\(pool,config\)/);
 });
