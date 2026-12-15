@@ -54,6 +54,28 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
     const r=await pool.query("UPDATE wefix_purchases SET session_id=$2,payment_intent=$3,state='paid',updated_at=now(),next_attempt_at=now() WHERE id=$1 AND state='pending' AND (session_id IS NULL OR session_id=$2)",[p.id,sessionId,s.payment_intent]);
     return r.rowCount===1||["paid","fulfilled","review"].includes(p.state);
   }
+  function publicPurchase(p){
+    return {id:p.id,packageId:p.package_id,credits:p.credits,amount:p.amount,currency:p.currency,state:p.state,createdAt:p.created_at};
+  }
+  async function status(id,user){
+    const p=await owned(id,user);
+    return publicPurchase(p);
+  }
+  async function returnStatus(sessionId,user){
+    if(typeof sessionId!=="string"||!/^cs_(test|live)_[A-Za-z0-9]+$/.test(sessionId)||sessionId.length>255)throw error(404);
+    // Resolve ownership before making any provider request. A foreign or
+    // unknown session must never become an oracle or trigger reconciliation.
+    const p=(await pool.query("SELECT * FROM wefix_purchases WHERE session_id=$1 AND user_id=$2 AND subject=$3 AND stripe_account=$4 AND stripe_mode=$5",
+      [sessionId,user.id,user.subject,...scope])).rows[0];
+    if(!p)throw error(404);
+    await reconcile(sessionId);
+    return status(p.id,user);
+  }
+  async function history(user){
+    const result=await pool.query("SELECT * FROM wefix_purchases WHERE user_id=$1 AND subject=$2 AND stripe_account=$3 AND stripe_mode=$4 ORDER BY created_at DESC,id DESC LIMIT 50",
+      [user.id,user.subject,...scope]);
+    return result.rows.map(publicPurchase);
+  }
   async function webhook(event){
     if(event.livemode!==(config.mode==="live")||(event.account&&event.account!==config.account))throw error(400);
     if(!["checkout.session.completed","checkout.session.async_payment_succeeded"].includes(event.type))return false;
@@ -77,5 +99,5 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
     }
     return true;
   }
-  return {start,owned,reconcile,webhook,retryOne,newPurchaseId:randomUUID};
+  return {start,owned,status,returnStatus,history,reconcile,webhook,retryOne,newPurchaseId:randomUUID};
 }
