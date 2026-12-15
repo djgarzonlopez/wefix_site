@@ -1,10 +1,13 @@
 """Independent, closed-schema validation of WeFix website events."""
 import json
+import re
 
 MAX_BATCH = 128
 MAX_LINE_BYTES = 512
 MAX_AGE_NS = 60 * 1_000_000_000
 MAX_FUTURE_NS = 5 * 1_000_000_000
+REQUIRED_FIELDS = frozenset(("schema","event","operation","status","duration_ms"))
+REQUEST_ID = re.compile(r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}")
 OPERATIONS = frozenset(("auth","support","help","processing","waitlist","app","website"))
 
 def unique_pairs(pairs):
@@ -20,7 +23,9 @@ def validate_line(line):
         if type(line) is not str or not 1<=len(line)<=MAX_LINE_BYTES or not line.isascii() or any(ord(c)<32 or ord(c)==127 for c in line):
             return None
         obj=json.loads(line,object_pairs_hook=unique_pairs)
-        if type(obj) is not dict or set(obj)!={"schema","event","operation","status","duration_ms"}:
+        if type(obj) is not dict or set(obj) not in (REQUIRED_FIELDS, REQUIRED_FIELDS | {"requestId"}):
+            return None
+        if "requestId" in obj and (type(obj["requestId"]) is not str or REQUEST_ID.fullmatch(obj["requestId"]) is None):
             return None
         if type(obj["schema"]) is not int or obj["schema"]!=1 or obj["event"]!="http_response" or obj["operation"] not in OPERATIONS:
             return None
