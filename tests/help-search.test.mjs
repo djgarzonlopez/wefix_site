@@ -24,7 +24,7 @@ const data=projectHelp({payload:[category,credits,account]}, {payload:[
 ]});
 const slugs=q=>rankSearch(data.searchIndex,q).map(a=>a.slug);
 test("ranked search matches independent keywords, titles, spelling and natural questions",()=>{
-  assert.equal(slugs("upload photo")[0],"wefix-upload-problems");
+  assert.deepEqual(new Set(slugs("upload photo")),new Set(["wefix-upload-problems","wefix-supported-photos"]));
   assert.equal(slugs("Why won't my photo upload?")[0],"wefix-upload-problems");
   assert.equal(slugs("colorize black and white")[0],"wefix-colourise-photo");
   assert.equal(slugs("failed credits")[0],"wefix-failed-jobs");

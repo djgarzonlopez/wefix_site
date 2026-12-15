@@ -8,7 +8,7 @@ export const guides=Object.freeze({
   "restore":guide("Restoring and colourising photos","restore-a-photo","colourise-photo","understand-ai-results","scan-old-photos"),
   "upscale":guide("Enlarging photos","upscale-a-photo","choose-output-size","understand-ai-results"),
   "jobs":guide("Job progress and cancellation","processing-problems","cancel-job","failed-jobs","find-download-photos"),
-  "credits":guide("Credits and payments","how-credits-work","buying-credits","failed-jobs","waitlist-and-early-bird"),
+  "credits":guide("Understanding credits and payments","how-credits-work","buying-credits","failed-jobs","waitlist-and-early-bird"),
   "downloads":guide("Finding and downloading photos","find-download-photos","processing-problems"),
   "account":guide("Account and sign-in","sign-in","delete-account","my-tickets"),
   "privacy":guide("Privacy and deleting photos","photo-privacy","delete-photos","delete-account","report-content"),
