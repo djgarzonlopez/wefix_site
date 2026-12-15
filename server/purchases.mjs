@@ -39,7 +39,7 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
     if(updated.rowCount!==1)throw error(409);
     return {id:p.id,clientSecret:s.client_secret,publishableKey:config.publishable,amount:p.amount,currency:p.currency,credits:p.credits};
   }
-  async function reconcile(sessionId){
+  async function reconcile(sessionId,owner=null){
     if(typeof sessionId!=="string"||!/^cs_(test|live)_[A-Za-z0-9]+$/.test(sessionId))throw error(400);
     await stripe.account();
     const s=await stripe.session(sessionId);
@@ -47,6 +47,7 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
     if(typeof id!=="string"||!uuid.test(id))return false;
     const p=(await pool.query("SELECT * FROM wefix_purchases WHERE id=$1 AND stripe_account=$2 AND stripe_mode=$3",[id,...scope])).rows[0];
     if(!p)return false;
+    if(owner&&(p.user_id!==owner.id||p.subject!==owner.subject))throw error(404);
     if(p.session_id&&p.session_id!==sessionId)throw error(409);
     if(s.status!=="complete"||s.payment_status!=="paid")return false;
     const items=await stripe.items(sessionId);
@@ -68,7 +69,7 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
     const p=(await pool.query("SELECT * FROM wefix_purchases WHERE session_id=$1 AND user_id=$2 AND subject=$3 AND stripe_account=$4 AND stripe_mode=$5",
       [sessionId,user.id,user.subject,...scope])).rows[0];
     if(!p)throw error(404);
-    await reconcile(sessionId);
+    await reconcile(sessionId,user);
     return status(p.id,user);
   }
   async function history(user){
