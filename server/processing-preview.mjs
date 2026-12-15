@@ -4,7 +4,7 @@
 import express from "express";
 import {Readable} from "node:stream";
 import {pipeline} from "node:stream/promises";
-import {engine,engineMedia,operations} from "./engine.mjs";
+import {engine,engineMedia,engineMigration,operations} from "./engine.mjs";
 import {fileURLToPath} from "node:url";
 export function registerProcessingPreview(app,{user,sameOrigin,noStore}) {
   app.get("/app",(_req,res)=>{
@@ -16,6 +16,14 @@ export function registerProcessingPreview(app,{user,sameOrigin,noStore}) {
     const profile=await engine("profile",req.user,{});
     res.json({credits:profile.credits,email:req.user.email});
   });
+  for(const action of ["start","confirm"]){
+    app.post("/api/account/migration/"+action,sameOrigin,user,express.json({limit:"2kb"}),async(req,res)=>{
+      if(!req.is("application/json")||!req.body||typeof req.body!=="object"||Array.isArray(req.body))return res.sendStatus(400);
+      const keys=Object.keys(req.body);
+      if(action==="start"?keys.length!==0:keys.length!==1||keys[0]!=="code"||typeof req.body.code!=="string"||! /^[A-Za-z0-9_-]{43}$/.test(req.body.code))return res.sendStatus(400);
+      res.json(await engineMigration("migration-"+action,req.user,action==="start"?{}:{code:req.body.code}));
+    });
+  }
   const engineOps=new Set([...operations].filter(x=>!["waitlist","media","health","profile"].includes(x)));
   const uploadUsers=new Set();
   function apiBody(req,res,next){if(!engineOps.has(req.params.operation))return res.sendStatus(404);if(req.params.operation!=="upload")return express.json({limit:"16kb"})(req,res,next);const id=req.user.id;if(uploadUsers.has(id)||uploadUsers.size>=2)return res.sendStatus(429);uploadUsers.add(id);const release=()=>uploadUsers.delete(id);res.once("finish",release);res.once("close",release);return express.json({limit:"36mb"})(req,res,next);}

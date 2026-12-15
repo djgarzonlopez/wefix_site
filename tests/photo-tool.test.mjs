@@ -21,3 +21,10 @@ test("migration remains unmounted and destructive incomplete operations disabled
   assert.doesNotMatch(read("server/photo-tool.html"),/id="ups-clear"[^>]*disabled/);
   assert.match(read("js/photo-tool.js"),/api\("delete-uploads"\)/);
 });
+
+test("account migration is separate from processing proxy",()=>{
+  assert.equal(operations.has("migration-start"),false);
+  assert.equal(operations.has("migration-confirm"),false);
+  assert.match(read("server/processing-preview.mjs"),/app\.post\("\/api\/account\/migration\/"\+action,sameOrigin,user/);
+  assert.match(read("js/photo-tool.js"),/fetch\("\/api\/account\/migration\/"\+action/);
+});

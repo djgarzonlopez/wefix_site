@@ -57,6 +57,7 @@ addEventListener("hashchange", route);
 
 // ---------------------------------------------------------------- sign in
 function showSignin() {
+  $("#v-migration").hidden=true; $("#migration-code").value=""; $("#migration-form").hidden=true;
   ME = null; clearTimeout(POLL); PHOTOS.clear(); RESULTS=[]; SEL=null; pendingJob=null;
   VIEWS.forEach(n => { $("#v-" + n).hidden = true; });
   $("#tabs").hidden = true; $("#who").hidden = true; $("#v-signin").hidden = false;
@@ -77,6 +78,46 @@ $("#signout").addEventListener("click",async()=>{
     if(!r.ok)throw Error();
     location.assign("/app");
   }catch{say($("#data-msg"),"Unable to sign out. Please try again.",true);}
+});
+function showMigration(){
+  showSignin();
+  $("#v-signin").hidden=true;
+  $("#v-migration").hidden=false;
+}
+async function migration(action,input){
+  const r=await fetch("/api/account/migration/"+action,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
+  if(r.status===401){showSignin();throw Error("Please sign in again.");}
+  if(!r.ok)throw Error(r.status===429?"Too many attempts. Please try again later.":"Unable to verify your account. Check the code or try again later.");
+  return r.json();
+}
+$("#migration-start").addEventListener("click",async()=>{
+  const b=$("#migration-start");b.disabled=true;
+  try{
+    await migration("start",{});
+    $("#migration-form").hidden=false;
+    say($("#migration-msg"),"If an eligible account exists, we have sent a code. Check your email.");
+    $("#migration-code").focus();
+  }catch(err){say($("#migration-msg"),err.message,true);}
+  finally{b.disabled=false;}
+});
+$("#migration-form").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const b=$("#migration-confirm"),field=$("#migration-code");
+  if(b.disabled)return;
+  b.disabled=true;
+  try{
+    await migration("confirm",{code:field.value.trim()});
+    field.value="";
+    location.reload();
+  }catch(err){field.value="";say($("#migration-msg"),err.message,true);}
+  finally{b.disabled=false;}
+});
+$("#migration-signout").addEventListener("click",async()=>{
+  try{
+    const r=await fetch("/api/auth/sign-out",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:"{}"});
+    if(!r.ok)throw Error();
+    location.assign("/app");
+  }catch{say($("#migration-msg"),"Unable to sign out. Please try again.",true);}
 });
 function setCredits(n) {
   if (typeof n !== "number") return;
@@ -347,7 +388,8 @@ $("#del-photos").addEventListener("click", async () => {
 // ---------------------------------------------------------------- start
 (async function start() {
   try {
-    const me = await api("profile");
+    let me;
+    try{me=await api("profile");}catch(err){if(err.status===403){showMigration();return;}throw err;}
     if (!me || me.signed_in === false) { showSignin(); return; }
     ME = me; setCredits(me.credits);
     CFG = await api("config");
