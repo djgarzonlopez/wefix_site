@@ -70,7 +70,7 @@
             <img id="pick-img" alt="" hidden>
             <span id="pick-empty"><b>Choose a photo</b> or drop it here<br><span class="small">JPEG, PNG or WebP, up to 25 MB</span></span>
           </label>
-          <p class="msg" id="up-msg" role="status" aria-live="polite"></p>
+          <p class="msg" id="up-msg" role="status" aria-live="polite"></p><p class="small"><a href="/help/guides/upload">Help with uploads</a></p>
           <div class="recent" id="recent-wrap" hidden>
             <p class="small">Or one you uploaded before:</p>
             <div class="recent-row" id="recent"></div>
@@ -140,7 +140,7 @@
           <a class="link" href="#/photos">All my photos</a>
         </div>
         <p class="small" id="jobs-empty">Photos you fix appear here while they are made.</p>
-        <ol class="jobs" id="jobs"></ol>
+        <p class="msg" id="jobs-msg" role="status" aria-live="polite"></p><ol class="jobs" id="jobs"></ol><p class="small"><a href="/help/guides/jobs">Help with jobs</a> · <a href="/help/guides/downloads">Help with downloads</a></p>
       </section>
     </div>
   </section>
@@ -148,7 +148,7 @@
   <!-- my photos -->
   <section class="view" id="v-photos" hidden aria-labelledby="h-photos">
     <div class="wrap">
-      <h1 id="h-photos">My photos</h1>
+      <h1 id="h-photos">My photos</h1><p class="msg" id="photos-msg" role="status" aria-live="polite"></p><p class="small"><a href="/help/guides/downloads">Help with downloads</a></p>
       <section aria-labelledby="h-res" class="block">
         <div class="results-head"><h2 id="h-res">Fixed photos</h2><span class="small" id="res-count"></span></div>
         <p class="small" id="res-empty" hidden>Nothing fixed yet. <a href="#/fix">Fix your first photo</a>.</p>
@@ -179,7 +179,7 @@
       </div>
 
       <div class="panel">
-        <h2>Credit history</h2>
+        <h2>Credit history</h2><p class="msg" id="credits-msg" role="status" aria-live="polite"></p><p class="small"><a href="/help/guides/credits">Help with credits</a></p>
         <p class="small" id="hist-empty" hidden>No credit changes yet.</p>
         <div class="scroll"><table class="hist" id="hist" hidden>
           <thead><tr><th scope="col">Date</th><th scope="col">What</th><th scope="col" class="num">Credits</th></tr></thead>
@@ -213,7 +213,7 @@
     <button class="btn ghost" id="vw-report" type="button">Report a problem</button>
     <button class="btn ghost danger" id="vw-del" type="button">Delete</button>
   </p>
-  <p class="msg" id="vw-msg" role="status" aria-live="polite"></p>
+  <p class="msg" id="vw-msg" role="status" aria-live="polite"></p><p class="small"><a href="/help/guides/downloads" target="_blank" rel="noopener noreferrer">Help with downloads (opens in a new tab)</a></p>
 </dialog>
 
 <dialog id="consent" aria-labelledby="c-title">

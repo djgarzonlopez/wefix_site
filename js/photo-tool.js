@@ -8,15 +8,42 @@ let ME = null, CFG = { costs: {}, early_bird_upscales: 2 }, PHOTOS = new Map(), 
 let RESULTS = [], RES_TOTAL = 0;
 let pendingJob = null, submitting = false;
 
+function photoError(operation,status,reference) {
+  const messages={
+    upload:"We couldn't upload your photo. Check the file and try again.",
+    "create-order":"We couldn't confirm your job started. Check Recent jobs before trying again.",
+    "cancel-order":"We couldn't confirm the cancellation. Refresh Recent jobs to check its status.",
+    orders:"We couldn't refresh your jobs. Your existing jobs may still be running.",
+    photos:"We couldn't load your uploads. Please try again.",
+    results:"We couldn't load your fixed photos. Please try again.",
+    credits:"We couldn't refresh your credits. Please try again.",
+    report:"We couldn't send your report. Please try again.",
+    "delete-photo":"We couldn't confirm deletion of your upload. Refresh My photos to check.",
+    "delete-result":"We couldn't confirm deletion of your fixed photo. Refresh My photos to check.",
+    "delete-uploads":"We couldn't confirm deletion of your uploads. Refresh My photos to check.",
+    "delete-photos":"We couldn't confirm deletion of your photos. Refresh the page to check."
+  };
+  let message=Object.hasOwn(messages,operation)?messages[operation]:"We couldn't connect to the photo service. Please try again.";
+  if(status===401)message="Please sign in again.";
+  else if(status===429)message="Please wait a moment before trying again.";
+  else if(status===413&&operation==="upload")message="That photo is too large. Choose a photo up to 25 MB.";
+  else if(status===402&&operation==="create-order")message="You don't have enough available credits for this job. Check your credit balance.";
+  else if(status===409&&operation==="delete-uploads")message="Wait for active jobs or cancel them first.";
+  else if(status===404&&operation==="create-order")message="We couldn't find that photo. Choose it again or upload another.";
+  if(status!==401&&typeof reference==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(reference))message+=" Support reference: "+reference+".";
+  return Object.assign(new Error(message),{status,operation});
+}
 async function api(operation,input={}) {
-  const r=await fetch("/api/wefix/"+operation,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});
-  let result={};try{result=await r.json();}catch{}
-  if(r.status===401){showSignin();throw Object.assign(new Error("Please sign in."),{status:401});}
-  if(!r.ok)throw Object.assign(new Error(result.error||"Something went wrong. Try again."),{status:r.status});
-  return result;
+  let r;
+  try{r=await fetch("/api/wefix/"+operation,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)});}
+  catch{throw photoError(operation,0);}
+  const reference=r.headers.get("X-Request-ID");
+  if(r.status===401){showSignin();throw photoError(operation,401);}
+  if(!r.ok)throw photoError(operation,r.status,reference);
+  try{return await r.json();}catch{throw photoError(operation,503,reference);}
 }
 const say = (el, text, err) => { el.textContent = text || ""; el.classList.toggle("err", !!err); };
-const quiet = err => { if (err.status !== 401) console.warn(err); };
+const showFailure=(target,err,operation)=>say(target,err?.status===401?"":err?.operation===operation?err.message:photoError(operation,0).message,err?.status!==401);
 const day = iso => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const when = iso => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -48,8 +75,8 @@ function route() {
   VIEWS.forEach(n => { $("#v-" + n).hidden = n !== view; });
   document.querySelectorAll("#tabs a").forEach(a => { if (a.dataset.view === view) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
   document.title = { fix: "Fix a photo", photos: "My photos", account: "Account" }[view] + " | WeFix";
-  if (view === "photos") loadResults(true).catch(quiet);
-  if (view === "account") loadAccount().catch(quiet);
+  if (view === "photos") loadResults(true).catch(err=>showFailure($("#photos-msg"),err,"results"));
+  if (view === "account") loadAccount().catch(err=>showFailure($("#credits-msg"),err,"credits"));
   $("#h-" + view).focus({ preventScroll: true });
 }
 VIEWS.forEach(n => $("#h-" + n).setAttribute("tabindex", "-1"));
@@ -59,6 +86,8 @@ addEventListener("hashchange", route);
 function showSignin() {
   $("#v-migration").hidden=true; $("#migration-code").value=""; $("#migration-form").hidden=true;
   ME = null; clearTimeout(POLL); PHOTOS.clear(); RESULTS=[]; SEL=null; pendingJob=null;
+  for(const li of CARDS.values())li.remove(); CARDS.clear();
+  for(const id of ["up-msg","go-msg","jobs-msg","photos-msg","credits-msg","data-msg","vw-msg"])say($("#"+id),"");
   VIEWS.forEach(n => { $("#v-" + n).hidden = true; });
   $("#tabs").hidden = true; $("#who").hidden = true; $("#v-signin").hidden = false;
 }
@@ -174,7 +203,7 @@ async function upload(file) {
     const p=await api("upload",{data,consent:true});
     PHOTOS = new Map([[p.id, p], ...PHOTOS]); renderRecent(); select(p.id, p.url);
     say(msg, p.small ? "Uploaded. This photo is small, so upscaling will help most." : "Uploaded.");
-  } catch (err) { say(msg, err.status === 401 ? "" : err.message, true); }
+  } catch (err) { showFailure(msg,err,"upload"); }
   finally { uploadBusy=false; if(img.src===preview){img.removeAttribute("src");img.hidden=true;$("#pick-empty").hidden=false;} URL.revokeObjectURL(preview); }
 }
 $("#file").addEventListener("change", e => { upload(e.target.files[0]); e.target.value = ""; });
@@ -218,8 +247,8 @@ form.addEventListener("submit", async e => {
     await api("create-order",{...input,request_id:pendingJob.id});
     pendingJob=null;
     say(msg, "Started. You can leave this page; the photo keeps being made.");
-    await loadOrders(); $("#h-jobs").scrollIntoView({ behavior: REDUCED ? "auto" : "smooth" });
-  } catch (err) { say(msg, err.status === 401 ? "" : err.message, true); } finally { submitting=false; updateGo(); }
+    await loadOrders().catch(err=>showFailure($("#jobs-msg"),err,"orders")); $("#h-jobs").scrollIntoView({ behavior: REDUCED ? "auto" : "smooth" });
+  } catch (err) { showFailure(msg,err,"create-order"); } finally { submitting=false; updateGo(); }
 });
 
 // ---------------------------------------------------------------- compare slider
@@ -251,7 +280,7 @@ function stateText(o) {
   if (o.status === "queued") return o.ahead ? `Waiting, ${o.ahead} ahead of you` : "Waiting to start";
   if (o.status === "running") return `${o.stage_text || "Working"}${o.left_s ? `, about ${Math.max(1, Math.round(o.left_s / 60))} min left` : ""}`;
   if (o.status === "done") return "Done";
-  if (o.status === "failed") return "This didn't work. Your credits are back.";
+  if (o.status === "failed") return "We couldn't fix this photo. Check your credit history for returned credits.";
   return "Cancelled";
 }
 function card(o) {
@@ -261,7 +290,7 @@ function card(o) {
     const bar = el("div", { className: "bar" }, el("i"));
     bar.setAttribute("role", "progressbar"); bar.setAttribute("aria-label", "Progress"); bar.setAttribute("aria-valuemin", "0"); bar.setAttribute("aria-valuemax", "100");
     const x = el("button", { type: "button", className: "btn ghost", textContent: "Cancel" });
-    x.addEventListener("click", async () => { x.disabled = true; try { await api("cancel-order",{id:o.id}); await loadOrders(); } catch (err) { x.disabled = false; } });
+    x.addEventListener("click", async () => { x.disabled = true; say($("#jobs-msg"),""); try { await api("cancel-order",{id:o.id}); await loadOrders().catch(err=>showFailure($("#jobs-msg"),err,"orders")); } catch (err) { showFailure($("#jobs-msg"),err,"cancel-order"); } finally { x.disabled=false; } });
     li.append(bar, el("div", { className: "row" }, x));
   }
   const out = (o.assets || []).find(a => a.kind === "photo");
@@ -282,7 +311,12 @@ function progress(li, o) {
 }
 async function loadOrders() {
   clearTimeout(POLL);
-  const r = await api("orders");
+  let r;
+  try{r=await api("orders");}catch(err){
+    if(err.status!==401&&ME&&[...CARDS.values()].some(li=>["queued","running"].includes(li.dataset.status)))POLL=setTimeout(()=>loadOrders().catch(e=>showFailure($("#jobs-msg"),e,"orders")),10000);
+    throw err;
+  }
+  say($("#jobs-msg"),"");
   setCredits(r.credits);
   const list = r.items.filter(o => o.kind === "upscale").slice(0, 8), ol = $("#jobs"), seen = new Set();
   list.forEach((o, idx) => {
@@ -294,12 +328,13 @@ async function loadOrders() {
   });
   for (const [id, li] of CARDS) if (!seen.has(id)) { li.remove(); CARDS.delete(id); }
   $("#jobs-empty").hidden = list.length > 0;
-  if (list.some(o => o.status === "queued" || o.status === "running")) POLL = setTimeout(() => loadOrders().catch(quiet), 3000);
+  if (list.some(o => o.status === "queued" || o.status === "running")) POLL = setTimeout(() => loadOrders().catch(err=>showFailure($("#jobs-msg"),err,"orders")), 3000);
 }
 
 // ---------------------------------------------------------------- my photos
 async function loadResults(reset) {
   const r = await api("results",{offset:reset?0:RESULTS.length,limit:24});
+  say($("#photos-msg"),"");
   RESULTS = reset ? r.items : RESULTS.concat(r.items); RES_TOTAL = r.total;
   const g = $("#gallery"); g.textContent = "";
   RESULTS.forEach(a => {
@@ -312,7 +347,7 @@ async function loadResults(reset) {
   $("#res-empty").hidden = RES_TOTAL > 0;
   $("#res-more").hidden = RESULTS.length >= RES_TOTAL;
 }
-$("#res-more").addEventListener("click", () => loadResults(false).catch(quiet));
+$("#res-more").addEventListener("click", () => loadResults(false).catch(err=>showFailure($("#photos-msg"),err,"results")));
 
 function renderUploads() {
   const g = $("#uploads"); g.textContent = "";
@@ -325,7 +360,7 @@ function renderUploads() {
     x.addEventListener("click", async () => {
       if (!await confirmDlg({ title: "Delete this upload?", text: "Photos already made from it are kept.", ok: "Delete" })) return;
       try { await api("delete-photo",{id:p.id}); PHOTOS.delete(p.id); if (SEL && SEL.id === p.id) { SEL = null; updateGo(); } renderRecent(); }
-      catch (err) { quiet(err); }
+      catch (err) { showFailure($("#photos-msg"),err,"delete-photo"); }
     });
     g.append(el("li", { className: "tile" }, use, x));
   });
@@ -342,7 +377,7 @@ $("#ups-clear").addEventListener("click", async () => {
     $("#pick-img").removeAttribute("src"); $("#pick-img").hidden=true; $("#pick-empty").hidden=false;
     updateGo(); renderRecent();
   } catch(err) {
-    if(err.status!==401)alert(err.status===409?"Wait for active jobs or cancel them first.":"Unable to delete uploads. Please try again.");
+    showFailure($("#photos-msg"),err,"delete-uploads");
   } finally {button.disabled=false;}
 });
 let VIEWING = null;
@@ -361,12 +396,12 @@ $("#vw-report").addEventListener("click", async () => {
   const note = prompt("What's wrong with this photo? (optional)");
   if (note === null) return;
   try { await api("report",{id:VIEWING.id,note:note.trim()||"Customer reported a problem"}); say($("#vw-msg"), "Thanks. We'll look at it."); }
-  catch (err) { say($("#vw-msg"), err.message, true); }
+  catch (err) { showFailure($("#vw-msg"),err,"report"); }
 });
 $("#vw-del").addEventListener("click", async () => {
   $("#viewer").close();
   if (!await confirmDlg({ title: "Delete this photo?", text: "It's deleted for good. Download it first if you want to keep it.", ok: "Delete" })) { $("#viewer").showModal(); return; }
-  try { await api("delete-result",{id:VIEWING.id}); await loadResults(true); } catch (err) { quiet(err); }
+  try { await api("delete-result",{id:VIEWING.id}); await loadResults(true).catch(err=>showFailure($("#photos-msg"),err,"results")); } catch (err) { showFailure($("#photos-msg"),err,"delete-result"); }
 });
 
 // ---------------------------------------------------------------- account
@@ -380,6 +415,7 @@ async function loadAccount() {
   const c = CFG.costs;
   $("#a-prices").textContent = c.upscale != null ? `Prices: Upscale ${plural(c.upscale, "credit")}, Restore ${plural(c.restore, "credit")}, Restore and upscale ${plural(c.both, "credit")}.` : "";
   const r = await api("credits");
+  say($("#credits-msg"),"");
   setCredits(r.balance);
   const tb = $("#hist tbody"); tb.textContent = "";
   r.items.forEach(i => tb.append(el("tr", {}, el("td", { textContent: day(i.when) }), el("td", { textContent: whatFor(i) }),
@@ -393,7 +429,7 @@ $("#del-photos").addEventListener("click", async () => {
     const r = await api("delete-photos");
     PHOTOS.clear(); SEL = null; updateGo(); renderRecent(); RESULTS = [];
     say($("#data-msg"), `Deleted ${plural(r.results, "fixed photo")} and ${plural(r.uploads, "upload")}.`);
-  } catch (err) { say($("#data-msg"), err.message, true); }
+  } catch (err) { showFailure($("#data-msg"),err,"delete-photos"); }
 });
 // ---------------------------------------------------------------- start
 (async function start() {
@@ -401,13 +437,16 @@ $("#del-photos").addEventListener("click", async () => {
     let me;
     try{me=await api("profile");}catch(err){if(err.status===403){showMigration();return;}throw err;}
     if (!me || me.signed_in === false) { showSignin(); return; }
-    ME = me; setCredits(me.credits);
     CFG = await api("config");
+    ME = me; setCredits(me.credits);
     $("#v-signin").hidden = true; $("#tabs").hidden = false; $("#who").hidden = false;
     updateGo(); route();
-    await loadPhotos(); await loadOrders();
+    await loadPhotos().catch(err=>showFailure($("#up-msg"),err,"photos"));
+    if(!ME)return;
+    await loadOrders().catch(err=>showFailure($("#jobs-msg"),err,"orders"));
+    if(!ME)return;
     const hist = await api("credits");
     const eb = hist.items.find(i => i.early_bird===true && Date.now() - new Date(i.when) < 14 * 864e5);
     if (eb) { const b = $("#eb-banner"); b.textContent = `Your early-bird credits are in: ${plural(eb.delta, "credit")}, enough for ${plural(CFG.early_bird_upscales, "4K upscale")}.`; b.hidden = false; }
-  } catch (err) { if(err.status!==401){showSignin();say($("#si-msg"),"Photo service unavailable. Please try again.",true);} }
+  } catch (err) { if(err.status!==401){if(ME)showFailure($("#credits-msg"),err,"credits");else{showSignin();say($("#si-msg"),err?.operation?err.message:photoError("profile",0).message,true);}} }
 })();
