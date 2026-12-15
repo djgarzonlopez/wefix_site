@@ -30,8 +30,9 @@ function photoError(operation,status,reference) {
   else if(status===402&&operation==="create-order")message="You don't have enough available credits for this job. Check your credit balance.";
   else if(status===409&&operation==="delete-uploads")message="Wait for active jobs or cancel them first.";
   else if(status===404&&operation==="create-order")message="We couldn't find that photo. Choose it again or upload another.";
-  if(status!==401&&typeof reference==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(reference))message+=" Support reference: "+reference+".";
-  return Object.assign(new Error(message),{status,operation});
+  const supportReference=status!==401&&typeof reference==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(reference)?reference:null;
+  if(supportReference)message+=" Support reference: "+supportReference+".";
+  return Object.assign(new Error(message),{status,operation,supportReference});
 }
 async function api(operation,input={}) {
   let r;
@@ -43,7 +44,13 @@ async function api(operation,input={}) {
   try{return await r.json();}catch{throw photoError(operation,503,reference);}
 }
 const say = (el, text, err) => { el.textContent = text || ""; el.classList.toggle("err", !!err); };
-const showFailure=(target,err,operation)=>say(target,err?.status===401?"":err?.operation===operation?err.message:photoError(operation,0).message,err?.status!==401);
+const showFailure=(target,err,operation)=>{
+  const matched=err?.operation===operation;
+  say(target,err?.status===401?"":matched?err.message:photoError(operation,0).message,err?.status!==401);
+  if(matched&&err?.status!==401&&typeof err.supportReference==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(err.supportReference)){
+    const link=document.createElement("a");link.href="/help/conversations/new?reference="+err.supportReference;link.textContent="Contact support about this problem";target.append(" ",link);
+  }
+};
 const day = iso => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 const when = iso => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
