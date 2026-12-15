@@ -3,6 +3,7 @@
 import express from "express";
 import {BillingMetrics,billingExposition} from "./billing-metrics.mjs";
 import {fileURLToPath} from "node:url";
+import {readFile} from "node:fs/promises";
 import {paymentConfig,stripeClient,verifyEvent} from "./stripe.mjs";
 import {purchases} from "./purchases.mjs";
 import {sandboxCredits} from "./sandbox-credit-ledger.mjs";
@@ -29,11 +30,12 @@ export function websiteBilling(pool,origin,env=process.env,fetchImpl=fetch){
 }
 export function registerBillingPreview(app,{user,sameOrigin,noStore,config,service,metrics=new BillingMetrics()}){
   if(!["test","live"].includes(config.mode))throw fail(503);
-  const checkoutPage=(_req,res)=>{
+  const checkoutPage=async(_req,res)=>{
     noStore(res);
     // Scoped to the payment document; never relax the marketing/help CSP.
     res.set("Content-Security-Policy","default-src 'self'; script-src 'self' https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://js.stripe.com https://stripe.com; font-src 'self'; connect-src 'self' https://api.stripe.com https://r.stripe.com https://m.stripe.network; frame-src https://js.stripe.com https://hooks.stripe.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'");
-    res.sendFile(fileURLToPath(new URL("./checkout.html",import.meta.url)));
+    const html=await readFile(fileURLToPath(new URL("./checkout.html",import.meta.url)),"utf8");
+    res.type("html").send(config.mode==="test"?html.replace('id="test-mode-notice" hidden','id="test-mode-notice"'):html);
   };
   app.get("/billing/checkout",user,checkoutPage);
   app.get("/billing/return",user,checkoutPage);
@@ -45,7 +47,7 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   };
   const exact=(value,keys)=>value&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).sort().join(",")===[...keys].sort().join(",");
   const requireJson=req=>{if(!req.is("application/json"))throw fail(400);};
-  app.get("/api/billing/packages",user,route(async()=>({mode:config.mode,packages:config.packages.map(p=>({id:p.id,credits:p.credits,amount:p.amount,currency:p.currency}))})));
+  app.get("/api/billing/packages",user,route(async()=>({mode:config.mode,account:config.account,packages:config.packages.map(p=>({id:p.id,credits:p.credits,amount:p.amount,currency:p.currency}))})));
   app.get("/api/billing/purchases",user,route(async req=>({items:await service.history(req.user)})));
   app.get("/api/billing/purchases/:id",user,route(req=>service.status(req.params.id,req.user)));
   app.get("/api/billing/purchases/:id/receipt",user,async(req,res)=>{
