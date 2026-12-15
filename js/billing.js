@@ -17,12 +17,13 @@ function renderStatus(p){
   else if(p.state==="paid")say("Payment verified. Your credits are being added.");
   else if(p.state==="review")say("Your payment requires review. Do not pay again.");
   else if(p.state==="expired"){sessionStorage.removeItem(key);say("This checkout expired without payment. Return to your account to start again.");}
+  else if(p.resumable){confirmed=false;remember({...attempt,confirming:false});$("retry").hidden=false;say("Your payment has not completed. Resume the same checkout to try again.");}
   else say("Payment is not yet verified. Check status before trying again.");
 }
 async function check(){
   if(!attempt||busy)return;
   busy=true;$("check-status").disabled=true;
-  try{const p=attempt.sessionId?await api("return",{sessionId:attempt.sessionId}):await api("purchases/"+attempt.purchaseId);renderStatus(p);}
+  try{const p=await api("purchases/"+attempt.purchaseId+"/recover",{});renderStatus(p);}
   catch{say("Unable to verify payment yet. Please check again. Do not pay again.");$("check-status").hidden=false;}
   finally{busy=false;$("check-status").disabled=false;}
 }
@@ -44,7 +45,7 @@ async function start(pkg){
   finally{busy=false;}
 }
 let catalogue=[];
-$("retry").onclick=()=>{const pkg=catalogue.find(p=>p.id===attempt?.packageId);if(pkg)start(pkg);};
+$("retry").onclick=()=>{const pkg=catalogue.find(p=>p.id===attempt?.packageId);if(pkg)start(pkg);else say("This package is no longer available. Check your purchase history.");};
 $("check-status").onclick=check;
 $("pay").onclick=async()=>{
   if(busy||confirmed||!actions)return;
@@ -67,9 +68,11 @@ $("pay").onclick=async()=>{
     const data=await api("packages");if(!["test","live"].includes(data.mode)||!/^acct_[A-Za-z0-9]+$/.test(data.account)||!Array.isArray(data.packages))throw Error();
     mode=data.mode;key="wefix-checkout-v2-"+data.account+"-"+mode;catalogue=data.packages;
     const returned=new URL(location.href).searchParams.get("session_id");
-    if(returned){if(!new RegExp("^cs_"+mode+"_[A-Za-z0-9]+$").test(returned))throw Error();const p=await api("return",{sessionId:returned});history.replaceState(null,"",location.pathname);remember({purchaseId:p.id,packageId:p.packageId,sessionId:returned,confirming:true});confirmed=true;renderStatus(p);return;}
+    if(returned){if(!new RegExp("^cs_"+mode+"_[A-Za-z0-9]+$").test(returned))throw Error();const p=await api("return",{sessionId:returned});history.replaceState(null,"",location.pathname);remember({purchaseId:p.id,packageId:p.packageId,sessionId:returned,confirming:true});confirmed=true;await check();return;}
     const stored=JSON.parse(sessionStorage.getItem(key)||"null");
     if(stored&&validId(stored.purchaseId)&&typeof stored.packageId==="string")attempt=stored;
+    const outstanding=(await api("outstanding")).purchase;
+    if(outstanding){remember({purchaseId:outstanding.id,packageId:outstanding.packageId,confirming:true});confirmed=true;await check();return;}
     if(attempt?.confirming){confirmed=true;await check();return;}
     if(attempt){const pkg=catalogue.find(p=>p.id===attempt.packageId);if(pkg){await start(pkg);return;}throw Error();}
     for(const pkg of catalogue){
