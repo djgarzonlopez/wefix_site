@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import { fromNodeHeaders } from "better-auth/node";
 import pg from "pg";
 import { randomUUID,randomBytes } from "node:crypto";
+import {deletionPending} from "./account-deletion.mjs";
 import {magicLink} from "better-auth/plugins";
 import {engineConfigured} from "./engine.mjs";
 import {transactionalEmailAvailable,sendSigninLink} from "./transactional-email.mjs";
@@ -39,6 +40,7 @@ export async function identity(req) {
   const session = await auth.api.getSession({headers: fromNodeHeaders(req.headers), query: {disableCookieCache:true}});
   const user = session?.user;
   if (!user || user.emailVerified !== true || !user.id || !user.email) return null;
+  if(await deletionPending(pool,user.id))return null;
   // Never accept provider identity or account ID from the browser.
   const result = await pool.query('SELECT "accountId" FROM "account" WHERE "userId"=$1 AND "providerId"=$2 LIMIT 2', [user.id,"google"]);
   if(result.rows.length>1)return null;
