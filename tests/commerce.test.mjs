@@ -154,3 +154,22 @@ test("expiry requires matching provider evidence and cannot overwrite a paid row
   assert.match(calls[1].sql,/state='expired'.*state='pending'/);
   assert.deepEqual(calls[1].args,[id,p.session_id]);
 });
+
+test("receipt ownership and provider evidence are checked before exposing a hosted link",async()=>{
+  const user={id:"customer",subject:"subject"},row={...p,user_id:user.id,state:"fulfilled",payment_intent:"pi_example"};
+  const charge={payment_intent:row.payment_intent,paid:true,status:"succeeded",amount:p.amount,currency:p.currency,livemode:false,receipt_url:"https://pay.stripe.com/receipts/example"};
+  const intent={id:row.payment_intent,status:"succeeded",livemode:false,metadata:{wefix_purchase_id:id},amount_received:p.amount,currency:p.currency,latest_charge:charge};
+  const pool={query:async(sql,args)=>({rows:args[1]===user.id?[row]:[]})};
+  let accesses=0;
+  const stripe={account:async()=>{accesses++;},paymentIntent:async()=>intent};
+  const svc=purchases(pool,stripe,config,null,null,"https://wefix.pics");
+  await assert.rejects(svc.receipt(id,{...user,id:"other"}),{status:404});
+  assert.equal(accesses,0);
+  assert.deepEqual(await svc.receipt(id,user),{url:charge.receipt_url});
+  for(const delta of [{receipt_url:"https://pay.stripe.com.evil.invalid/receipts/example"},{receipt_url:"https://pay.stripe.com/other"},{paid:false},{amount:1},{payment_intent:"pi_other"}]){
+    const invalid=purchases(pool,{...stripe,paymentIntent:async()=>({...intent,latest_charge:{...charge,...delta}})},config,null,null,"https://wefix.pics");
+    await assert.rejects(invalid.receipt(id,user));
+  }
+  row.state="pending";
+  await assert.rejects(svc.receipt(id,user),{status:404});
+});
