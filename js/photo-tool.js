@@ -62,6 +62,16 @@ function showSignin() {
   VIEWS.forEach(n => { $("#v-" + n).hidden = true; });
   $("#tabs").hidden = true; $("#who").hidden = true; $("#v-signin").hidden = false;
 }
+$("#email-signin-form").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const button=$("#email-signin-send");if(button.disabled)return;button.disabled=true;
+  try{
+    const r=await fetch("/api/email-signin/start",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:$("#email-signin-address").value.trim()})});
+    if(!r.ok)throw Error();
+    say($("#email-signin-msg"),"Check your email for a sign-in link.");
+  }catch{say($("#email-signin-msg"),"Unable to send a link. Please try again later.",true);}
+  finally{button.disabled=false;}
+});
 $("#photo-signin").addEventListener("click",async()=>{
   const button=$("#photo-signin");button.disabled=true;
   try{
