@@ -2,6 +2,7 @@
 // Original WeFix photo tool adapted to fixed same-origin website operations.
 const $ = (s, el = document) => el.querySelector(s);
 const MAX_MB = 25, OK_TYPES = ["image/jpeg", "image/png", "image/webp"];
+let uploadBusy=false;
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let ME = null, CFG = { costs: {}, early_bird_upscales: 2 }, PHOTOS = new Map(), SEL = null, POLL = 0;
 let RESULTS = [], RES_TOTAL = 0;
@@ -56,7 +57,7 @@ addEventListener("hashchange", route);
 
 // ---------------------------------------------------------------- sign in
 function showSignin() {
-  ME = null; clearTimeout(POLL);
+  ME = null; clearTimeout(POLL); PHOTOS.clear(); RESULTS=[]; SEL=null; pendingJob=null;
   VIEWS.forEach(n => { $("#v-" + n).hidden = true; });
   $("#tabs").hidden = true; $("#who").hidden = true; $("#v-signin").hidden = false;
 }
@@ -108,10 +109,12 @@ async function loadPhotos() {
 }
 async function upload(file) {
   const msg = $("#up-msg");
-  if (!file) return;
+  if (!file || uploadBusy) return;
   if (!OK_TYPES.includes(file.type)) { say(msg, "Use a JPEG, PNG or WebP photo.", true); return; }
   if (file.size > MAX_MB * 1048576) { say(msg, `That photo is over ${MAX_MB} MB.`, true); return; }
-  const img = $("#pick-img"); img.src = URL.createObjectURL(file); img.alt = "The chosen photo"; img.hidden = false; $("#pick-empty").hidden = true;
+  uploadBusy=true;
+  const preview=URL.createObjectURL(file);
+  const img = $("#pick-img"); img.src = preview; img.alt = "The chosen photo"; img.hidden = false; $("#pick-empty").hidden = true;
   SEL = null; updateGo(); say(msg, "Uploading…");
   try {
     $("#c-text").textContent="I own or have permission to edit this photo and consent to processing under the WeFix privacy policy.";
@@ -121,6 +124,7 @@ async function upload(file) {
     PHOTOS = new Map([[p.id, p], ...PHOTOS]); renderRecent(); select(p.id, p.url);
     say(msg, p.small ? "Uploaded. This photo is small, so upscaling will help most." : "Uploaded.");
   } catch (err) { say(msg, err.status === 401 ? "" : err.message, true); }
+  finally { uploadBusy=false; if(img.src===preview){img.removeAttribute("src");img.hidden=true;$("#pick-empty").hidden=false;} URL.revokeObjectURL(preview); }
 }
 $("#file").addEventListener("change", e => { upload(e.target.files[0]); e.target.value = ""; });
 const drop = $("#drop");
@@ -140,7 +144,7 @@ function updateGo() {
   $("#o-size-note").textContent = custom ? "Enter a width, a height or both (64 to 8192 pixels). The photo keeps its shape and fits inside them. The photo is made to that size, larger or smaller."
     : "4K makes the long side 3840 pixels. It never makes a photo smaller.";
   $("#go").textContent = cost != null ? `Fix this photo (${plural(cost, "credit")})` : "Fix this photo";
-  $("#go").disabled = !SEL || submitting;
+  $("#go").disabled = !SEL || submitting || cost == null;
 }
 form.addEventListener("change", updateGo);
 form.addEventListener("submit", async e => {
@@ -332,7 +336,7 @@ $("#del-photos").addEventListener("click", async () => {
     const me = await api("profile");
     if (!me || me.signed_in === false) { showSignin(); return; }
     ME = me; setCredits(me.credits);
-    try { CFG = await api("config"); } catch (e) { CFG.costs = me.costs || {}; }
+    CFG = await api("config");
     $("#v-signin").hidden = true; $("#tabs").hidden = false; $("#who").hidden = false;
     updateGo(); route();
     await loadPhotos(); await loadOrders();
