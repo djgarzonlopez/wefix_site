@@ -29,8 +29,9 @@ test("PostgreSQL purchase lifecycle, concurrent checkout and exactly-once sandbo
     const other={id:"other",subject:"other-subject",email:"other@example.invalid"};
     const sessions=new Map(),customers=new Map();
     let creates=0,allocations=0,riskUnavailable=false,disputeEvidence=null;
+    let loseCreateResponse=false,priceUnavailable=false,createGate=null,expires=0;
     const stripe={
-      account:async()=>{},price:async()=>{},
+      account:async()=>{},price:async()=>{if(priceUnavailable)throw Error("price unavailable");},
       createCustomer:async row=>{
         if(!customers.has(row.reference))customers.set(row.reference,{id:"cus_"+row.reference.replaceAll("-",""),livemode:false,metadata:{wefix_customer_ref:row.reference}});
         return customers.get(row.reference);
@@ -38,11 +39,15 @@ test("PostgreSQL purchase lifecycle, concurrent checkout and exactly-once sandbo
       customer:async id=>[...customers.values()].find(c=>c.id===id),
       create:async p=>{
         creates++;
+        if(createGate){createGate.entered();await createGate.wait;}
         const sessionId="cs_test_"+p.id.replaceAll("-","");
-        if(!sessions.has(sessionId))sessions.set(sessionId,{id:sessionId,mode:"payment",status:"open",payment_status:"unpaid",livemode:false,customer:p.stripe_customer_id,client_reference_id:p.id,metadata:{wefix_purchase_id:p.id},amount_total:p.amount,currency:p.currency,client_secret:sessionId+"_secret_fixture"});
+        if(!sessions.has(sessionId))sessions.set(sessionId,{id:sessionId,created:Math.floor(Date.now()/1000),mode:"payment",status:"open",payment_status:"unpaid",livemode:false,customer:p.stripe_customer_id,client_reference_id:p.id,metadata:{wefix_purchase_id:p.id},amount_total:p.amount,currency:p.currency,client_secret:sessionId+"_secret_fixture"});
+        if(loseCreateResponse){loseCreateResponse=false;throw Error("lost checkout response");}
         return sessions.get(sessionId);
       },
       session:async id=>structuredClone(sessions.get(id)),
+      sessionsForCustomer:async(customer,since)=>({object:"list",has_more:false,data:[...sessions.values()].filter(s=>s.customer===customer&&s.created>=since)}),
+      expire:async id=>{const s=sessions.get(id);if(s.status!=="open")throw Error("not open");expires++;s.status="expired";return structuredClone(s);},
       items:async()=>({has_more:false,data:[{quantity:1,price:{id:"price_CiFixture"},amount_total:100}]}),
       refundsForCharge:async()=>{if(riskUnavailable)throw Error("provider unavailable");return {object:"list",data:[],has_more:false};},
       disputesForCharge:async()=>({object:"list",data:disputeEvidence?[disputeEvidence]:[],has_more:false}),
@@ -139,6 +144,52 @@ test("PostgreSQL purchase lifecycle, concurrent checkout and exactly-once sandbo
     const deletion=await requestDeletion(pool,user);
     assert.equal(deletion.state,"financial_review");
     await assert.rejects(svc.start(user,"small",final.id),{status:409});
+    assert.equal(await count("wefix_sandbox_credit_receipts"),1);
+
+    // Lost provider response: bind the existing session, then expire it.
+    const orphan=randomUUID();
+    loseCreateResponse=true;
+    await assert.rejects(svc.start(other,"small",orphan));
+    let orphanRow=(await pool.query("SELECT * FROM wefix_purchases WHERE id=$1",[orphan])).rows[0];
+    assert.equal(orphanRow.session_id,null);assert.ok(orphanRow.session_create_started_at);
+    const recovered=await svc.recover(orphan,other);
+    assert.equal(recovered.resumable,true);assert.equal(recovered.cancellable,true);
+    orphanRow=(await pool.query("SELECT * FROM wefix_purchases WHERE id=$1",[orphan])).rows[0];
+    assert.ok(orphanRow.session_id);
+    assert.equal((await svc.cancel(orphan,other)).state,"expired");
+    assert.equal(expires,1);
+
+    // Price validation failed before the creation marker: local cancellation
+    // releases the reservation without creating or expiring a provider object.
+    const neverStarted=randomUUID(),beforeCreates=creates;
+    priceUnavailable=true;
+    await assert.rejects(svc.start(other,"small",neverStarted));
+    priceUnavailable=false;
+    assert.equal((await svc.cancel(neverStarted,other)).state,"expired");
+    assert.equal(creates,beforeCreates);assert.equal(expires,1);
+
+    // A verified expiry webhook must release even an unbound reservation.
+    const lostExpiry=randomUUID();
+    loseCreateResponse=true;
+    await assert.rejects(svc.start(other,"small",lostExpiry));
+    const lostSession="cs_test_"+lostExpiry.replaceAll("-","");
+    sessions.get(lostSession).status="expired";
+    await svc.webhook({id:"evt_expired",type:"checkout.session.expired",livemode:false,data:{object:{id:lostSession}}});
+    const expiredRow=(await pool.query("SELECT state,session_id FROM wefix_purchases WHERE id=$1",[lostExpiry])).rows[0];
+    assert.deepEqual(expiredRow,{state:"expired",session_id:lostSession});
+
+    // Cancellation must not assume an in-flight create is absent.
+    let entered,release;
+    const creating=new Promise(resolve=>{entered=resolve;});
+    const wait=new Promise(resolve=>{release=resolve;});
+    createGate={entered,wait};
+    const racingId=randomUUID(),racing=svc.start(other,"small",racingId);
+    await creating;
+    try{await assert.rejects(svc.cancel(racingId,other),{status:409});}
+    finally{release();}
+    const raced=await racing;createGate=null;
+    assert.equal((await svc.cancel(raced.id,other)).state,"expired");
+    assert.equal(expires,2);
     assert.equal(await count("wefix_sandbox_credit_receipts"),1);
   }finally{
     try{if(pool)await pool.end();await admin.query("DROP SCHEMA IF EXISTS "+schema+" CASCADE");}
