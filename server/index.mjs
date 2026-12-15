@@ -3,16 +3,13 @@ import {toNodeHandler} from "better-auth/node";
 import {createHmac,timingSafeEqual,randomUUID} from "node:crypto";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
-import {Readable} from "node:stream";
-import {pipeline} from "node:stream/promises";
 import {auth,pool,identity} from "./auth.mjs";
 import {origin,required,releaseIdentity,validateReleaseIdentity} from "./config.mjs";
 validateReleaseIdentity();
 import {getHelp,markdown} from "./help.mjs";
 import {SupportClient,topics,admitted} from "./support.mjs";
 import {Unavailable,NotFound,validId,slugOK} from "./provider.mjs";
-import {engine,engineMedia,engineConfigured,operations} from "./engine.mjs";
-import {esc,page,helpNav,signIn,contactNote} from "./ui.mjs";
+import {esc,page,helpNav,signIn,contactNote,PHOTO_TOOL_URL} from "./ui.mjs";
 import {Telemetry,authorized,logsConfigured} from "./telemetry.mjs";
 const root=fileURLToPath(new URL("../",import.meta.url));
 const app=express();app.disable("x-powered-by");
@@ -34,7 +31,6 @@ app.use((req,res,next)=>{
   next();
 });
 function noStore(res){res.set({"Cache-Control":"no-store","X-Robots-Tag":"noindex, nofollow"});}
-const sameOrigin=(req,res,next)=>req.get("origin")===origin?next():res.status(403).send("Origin not allowed");
 const authRoutes=new Map([["/api/auth/sign-in/social","POST"],["/api/auth/callback/google","GET"],["/api/auth/sign-out","POST"],["/api/auth/error","GET"]]);
 app.all("/api/auth/*splat",(req,res,next)=>{
   noStore(res);
@@ -49,7 +45,7 @@ async function user(req,res,next) {
   const u=await identity(req);
   if(!u) {
     if(req.path.startsWith("/api/"))return res.status(401).json({error:"Please sign in"});
-    return res.redirect(303,"/sign-in?next="+(req.path.startsWith("/help/conversations")?"tickets":"app"));
+    return res.redirect(303,"/sign-in?next=tickets");
   }
   req.user=u;next();
 }
@@ -74,7 +70,7 @@ async function mutate(req,kind,fn) {
   try{return await fn();}finally{busy.delete(id);}
 }
 const hidden=u=>'<input type="hidden" name="csrf" value="'+csrf(u)+'"><input type="hidden" name="nonce" value="'+nonce()+'">';
-const ticketPage=(title,body)=>page(title,helpNav("tickets")+body,{privatePage:true});
+const ticketPage=(title,body)=>page(title,helpNav("tickets",true)+body+contactNote(),{privatePage:true});
 const supportForm=(action,u,body)=>'<form method="post" class="stack" action="'+action+'">'+hidden(u)+body+'</form>';
 const articleCard=a=>'<article class="app-panel"><h3><a href="/help/articles/'+esc(a.slug)+'">'+esc(a.title)+'</a></h3><p>'+esc(a.description)+'</p></article>';
 app.get("/help",async(req,res)=>{
@@ -128,32 +124,18 @@ app.post("/help/conversations/:id/status",user,verifyForm,async(req,res)=>{
   await mutate(req,"status",()=>new SupportClient().status(req.user,id,req.body.status));res.redirect(303,"/help/conversations/"+id);
 });
 app.get("/sign-in",async(req,res)=>{
-  noStore(res);const next=req.query.next==="tickets"?"/help/conversations":"/app";
-  if(await identity(req))return res.redirect(303,next);
-  res.send(signIn(next,Boolean(req.query.error)));
-});
-app.get("/app",user,(req,res)=>{
-  const body='<h1>Fix a photo</h1><p>Signed in as '+esc(req.user.email)+' · <button class="link-button" data-signout>Sign out</button></p><p><a href="/help">Help Centre</a></p>'+
-    (engineConfigured()?'<div id="processor"><p id="app-status" role="status">Loading your account…</p><p>Credits: <strong id="balance">—</strong></p><form id="upload-form" class="app-panel stack"><label for="photo">Choose a photo (JPEG, PNG or WebP, up to 25 MB)</label><input type="file" id="photo" accept="image/jpeg,image/png,image/webp" required><label><input type="checkbox" id="consent" required> I own or have permission to edit this photo and consent to processing it under the <a href="/privacy.html">privacy policy</a>.</label><button class="btn" type="submit">Upload</button></form><section class="app-panel"><h2>Choose output size</h2><form id="order-form" class="stack"><label for="original">Your photo</label><select id="original" required></select><label for="target">Size</label><select id="target"><option value="2x">2×</option><option value="4x">4×</option><option value="4k">4K</option></select><p id="cost"></p><button class="btn">Fix this photo</button></form></section><h2>Recent jobs</h2><div id="jobs"></div><h2>Your originals</h2><div id="originals"></div><h2>My photos</h2><div id="results"></div><p><button id="delete-all" class="btn quiet" type="button">Delete all WeFix photos</button></p><h2>Credit history</h2><div id="credit-history"></div><p>To request account deletion, <a href="/help/conversations/new">contact support</a>.</p></div><script src="/js/app.js" defer></script>':'<section class="app-panel"><h2>Photo processing is not available yet</h2><p>Your account is ready. Processing will become available when the production service is connected.</p></section>');
-  res.send(page("Fix a photo",body,{privatePage:true}));
-});
-const engineOps=new Set([...operations].filter(x=>!["waitlist","media","health"].includes(x)));
-const uploadUsers=new Set();
-function apiBody(req,res,next){if(!engineOps.has(req.params.operation))return res.sendStatus(404);if(req.params.operation!=="upload")return express.json({limit:"16kb"})(req,res,next);const id=req.user.id;if(uploadUsers.has(id)||uploadUsers.size>=2)return res.sendStatus(429);uploadUsers.add(id);const release=()=>uploadUsers.delete(id);res.once("finish",release);res.once("close",release);return express.json({limit:"36mb"})(req,res,next);}
-app.get("/api/wefix-media/:kind/:id/:variant",user,async(req,res)=>{const media=await engineMedia(req.user,req.params.kind,req.params.id,req.params.variant);res.set({"Content-Type":media.type,"Content-Length":String(media.length),"Cache-Control":"private, no-store","Cross-Origin-Resource-Policy":"same-origin"});try{await pipeline(Readable.fromWeb(media.body),res);}catch{res.destroy();}});
-app.post("/api/wefix/:operation",sameOrigin,user,apiBody,async(req,res)=>{
-  if(!engineOps.has(req.params.operation))return res.sendStatus(404);
-  if(!req.is("application/json")||!req.body||typeof req.body!=="object"||Array.isArray(req.body))return res.sendStatus(400);
-  res.json(await engine(req.params.operation,req.user,req.body));
-});
-app.post("/api/waitlist",sameOrigin,async(req,res)=>{
   noStore(res);
-  if(req.body?.website)return res.json({ok:true});
-  if(typeof req.body?.email!=="string"||req.body.email.length>254||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(req.body.email)||req.body.consent!=="on")return res.sendStatus(400);
-  res.json(await engine("waitlist",null,{email:req.body.email,consent:true}));
+  if(await identity(req))return res.redirect(303,"/help/conversations");
+  res.send(signIn(Boolean(req.query.error)));
 });
-// Local deployment readiness is independent of the processing engine, Chatwoot
-// and remote telemetry. /readyz retains the separate integration status.
+// Preserve the incumbent customer journey. The new processing prototype
+// is deliberately not mounted in this hosting-only release.
+app.get("/app",(_req,res)=>{noStore(res);res.redirect(303,PHOTO_TOOL_URL);});
+app.use(["/api/wefix","/api/wefix-media","/api/waitlist"],(_req,res)=>{
+  noStore(res);res.status(404).json({error:"Not found"});
+});
+// Local deployment readiness is independent of Chatwoot and remote telemetry.
+// /readyz reports support configuration, not external photo-tool availability.
 app.get("/health/live",(_req,res)=>res.json({status:"ok",...releaseIdentity}));
 app.get("/health/ready",async(req,res)=>{
   noStore(res);
@@ -175,9 +157,8 @@ app.get("/healthz",(_req,res)=>res.json({status:"ok",serviceName:"wefix-website"
 app.get("/readyz",async(_req,res)=>{
   noStore(res);try{await pool.query('SELECT 1 FROM "user" LIMIT 1');await pool.query('SELECT 1 FROM "session" LIMIT 1');}
   catch{return res.status(503).json({status:"unavailable"});}
-  let processing=false;try{const health=await engine("health",null);processing=health.status==="ok"&&health.open===true;}catch{}
   const tickets=admitted();
-  res.status(processing&&tickets?200:503).json({status:processing&&tickets?"ok":"incomplete",serviceName:"wefix-website",processing:processing?"ready":"incomplete",tickets:tickets?"configured":"incomplete"});
+  res.status(tickets?200:503).json({status:tickets?"ok":"incomplete",serviceName:"wefix-website",processing:"incumbent",tickets:tickets?"configured":"incomplete"});
 });
 app.get("/metrics",(req,res)=>{
   noStore(res);

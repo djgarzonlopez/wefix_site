@@ -20,8 +20,6 @@ def fixture():
         "CHATWOOT_HELP_CENTRE_PORTAL_SLUG":"wefix",
         "CHATWOOT_ACCOUNT_ID":"5","CHATWOOT_INBOX_ID":"9",
         "CHATWOOT_API_ACCESS_TOKEN":"c"*32,
-        "MAI_WEFIX_CONTROL_URL":"https://control.example.invalid",
-        "MAI_WEFIX_SERVICE_SECRET":"s"*64,
         "MAI_METRICS_TOKEN":"m"*64,"MAI_LOGS_TOKEN":"l"*64,
         "MAI_OBSERVABILITY_HOST":"wefix-website-01","MAI_OBSERVABILITY_ENVIRONMENT":"production",
         "MAI_REMOTE_WRITE_URL":"https://prometheus-prod-72-prod-eu-west-4.grafana.net/api/prom/push",
@@ -45,6 +43,8 @@ class ReleaseContract(unittest.TestCase):
         self.assertNotIn(c["BETTER_AUTH_SECRET"],out["logs.env"])
         self.assertIn(c["MAI_METRICS_TOKEN"],out["observability.env"])
         self.assertIn(c["MAI_LOGS_TOKEN"],out["logs.env"])
+        self.assertNotIn("MAI_WEFIX_CONTROL_URL",out["website.env"])
+        self.assertNotIn("MAI_WEFIX_SERVICE_SECRET",out["website.env"])
 
     def test_bad_values_are_rejected_without_echoing_secrets(self):
         for k,v in [

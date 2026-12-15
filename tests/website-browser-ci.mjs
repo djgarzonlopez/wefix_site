@@ -65,9 +65,25 @@ try {
     assert.deepEqual(errors,[]);
     assert.deepEqual(blocked,[]);
     assert.deepEqual(assetErrors,[]);
+    const headerLabels=await page.locator("header nav a").allTextContents();
+    const footerLabels=await page.locator("footer nav a").allTextContents();
     await page.locator('header a[href="/help"]').click();
     await page.waitForURL(base+"/help");
     assert(await page.getByRole("heading",{name:"How can we help?"}).isVisible());
+    assert.deepEqual(await page.locator("header nav a").allTextContents(),headerLabels);
+    assert.deepEqual(await page.locator("footer nav a").allTextContents(),footerLabels);
+    assert.equal(await page.locator('header a[href="/#pricing"]').count(),1);
+    const upload=page.getByRole("link",{name:"Upload a photo",exact:true});
+    assert(await upload.isVisible());
+    assert.equal(await upload.getAttribute("href"),"https://djgl.lol/wefix");
+    assert.equal(await page.locator('header a[href="/app"]').count(),0);
+    const redirect=await page.request.get(base+"/app",{maxRedirects:0});
+    assert.equal(redirect.status(),303);
+    assert.equal(redirect.headers().location,"https://djgl.lol/wefix");
+    for(const route of ["/api/wefix/dashboard","/api/wefix-media/photo/00000000-0000-0000-0000-000000000000/full","/api/waitlist"]){
+      assert.equal((await page.request.get(base+route)).status(),404);
+      assert.equal((await page.request.post(base+route,{data:{}})).status(),404);
+    }
     await page.getByRole("link",{name:"Getting started",exact:true}).click();
     await page.getByRole("link",{name:"A fixture help article",exact:true}).click();
     assert(await page.getByText("This is a published fixture.").isVisible());
@@ -78,6 +94,9 @@ try {
     await page.getByRole("link",{name:"My Tickets",exact:true}).first().click();
     await page.waitForURL("**/sign-in?next=tickets");
     assert(await page.getByRole("button",{name:"Continue with Google"}).isVisible());
+    assert(await page.getByText("Continue securely with your Google account to view and manage your support tickets.",{exact:true}).isVisible());
+    assert.deepEqual(await page.locator("header nav a").allTextContents(),headerLabels);
+    assert.equal(await page.locator("a[href='mailto:support@wefix.pics']").count(),1);
     await page.goto(base+"/?theme=warm");
     assert.equal(await page.locator("html").getAttribute("data-theme"),"warm");
     await page.close();

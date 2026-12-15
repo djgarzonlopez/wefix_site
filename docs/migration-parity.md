@@ -16,10 +16,15 @@ The landing page continues to direct upload CTAs to
 https://djgl.lol/wefix and submits the existing waitlist form to
 https://djgl.lol/wefix/api/waitlist. The landing-page-only CSP permits that
 exact existing waitlist URL; authenticated routes remain same-origin.
-Native Better Auth, Help Centre/My Tickets and the new processing API
-remain implemented for separate acceptance. Do not enable the bridge
-secret on control merely to migrate the landing page: its current OAuth
-cutover behavior can affect the incumbent application. Before a later
+Native Better Auth and Help Centre/My Tickets are part of the same website,
+with the original header/footer and photo-tool CTA. Google sign-in returns
+to My Tickets, not a second photo app. The former native /app redirects
+to the existing photo tool; the prototype processing, media and waitlist
+API routes are not mounted. The retained prototype is in
+server/processing-preview.mjs for a later reviewed migration. The bridge
+URL and secret are no longer part of the first release payload. Do not
+enable the bridge secret on control merely to migrate the landing page:
+its current OAuth cutover behavior can affect the incumbent application. Before a later
 processing switch, verify restoration/both and upscaling feature parity,
 account continuity, waitlist/early-bird continuity and the reviewed
 legal/payment flows.
