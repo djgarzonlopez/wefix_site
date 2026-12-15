@@ -7,12 +7,59 @@ import os
 import subprocess
 import sys
 import time
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import log_validation
 import loki_sender
 
 MAX_WIRE = 160 * 1024
 POLL_SECONDS = 5
+OUTCOMES = {0: 'accepted', 10: 'empty', 11: 'validation_loss', 12: 'delivery_failed', 13: 'drain_failed', 14: 'delivery_and_validation_failed', 78: 'configuration_failed'}
+
+
+class Health:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.counts = dict.fromkeys((*OUTCOMES.values(), 'timeout', 'worker_failed'), 0)
+        self.last = 0
+
+    def record(self, outcome):
+        with self.lock:
+            self.counts[outcome] += 1
+            self.last = int(time.time())
+
+    def exposition(self):
+        with self.lock:
+            lines = ['# TYPE wefix_log_collector_cycles_total counter']
+            lines.extend(f'wefix_log_collector_cycles_total{{outcome="{key}"}} {value}' for key, value in self.counts.items())
+            lines.extend(['# TYPE wefix_log_collector_last_cycle_timestamp_seconds gauge', f'wefix_log_collector_last_cycle_timestamp_seconds {self.last}'])
+            return ('\n'.join(lines) + '\n').encode('ascii')
+
+
+def metrics_server(health):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_GET(self):
+            if self.path != '/metrics':
+                self.send_error(404)
+                return
+            body = health.exposition()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/plain; version=0.0.4')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    class Server(HTTPServer):
+        def get_request(self):
+            conn, address = super().get_request()
+            conn.settimeout(2)
+            return conn, address
+
+    return Server(('0.0.0.0', 9100), Handler)
 CYCLE_DEADLINE_SECONDS = 15
 
 
@@ -36,8 +83,7 @@ def pull(config):
         records = json.loads(raw.decode("ascii"))
         if type(records) is not list or len(records) > log_validation.MAX_BATCH:
             raise ValueError("unexpected wire batch")
-        return tuple(tuple(record) for record in records
-                     if type(record) is list and len(record) == 2)
+        return tuple(tuple(record) if type(record) is list else None for record in records)
     finally:
         connection.close()
 
@@ -48,10 +94,18 @@ def once(env):
         return 78
     try:
         records = pull(cfg)
-        result = loki_sender.send(env, records)
-        return 0 if result.reason in ("accepted", "empty") else 1
     except Exception:
-        return 1
+        return 13
+    try:
+        result = loki_sender.send(env, records)
+        lost = result.accepted < len(records)
+        if result.reason not in ('accepted', 'empty'):
+            return 14 if lost else 12
+        if lost:
+            return 11
+        return 0 if result.reason == 'accepted' else 10
+    except Exception:
+        return 12
 
 
 def supervise(env):
@@ -60,6 +114,9 @@ def supervise(env):
     # A fresh isolated subprocess enforces a wall-clock budget even when DNS
     # or a slow peer defeats a socket's per-operation timeout. No replay.
     child_env = {key: env[key] for key in loki_sender.KEYS}
+    health = Health()
+    server = metrics_server(health)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     last = None
     while True:
         try:
@@ -68,9 +125,13 @@ def supervise(env):
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, timeout=CYCLE_DEADLINE_SECONDS,
             )
-            state = "OK" if result.returncode == 0 else "UNAVAILABLE"
+            outcome = OUTCOMES.get(result.returncode, "worker_failed")
+        except subprocess.TimeoutExpired:
+            outcome = "timeout"
         except (OSError, subprocess.SubprocessError):
-            state = "UNAVAILABLE"
+            outcome = "worker_failed"
+        health.record(outcome)
+        state = "OK" if outcome in ("accepted", "empty") else "UNAVAILABLE"
         if state != last:
             print("LOG_COLLECTOR=" + state, flush=True)
             last = state

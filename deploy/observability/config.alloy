@@ -26,11 +26,31 @@ prometheus.scrape "wefix_website" {
   }
   forward_to = [prometheus.relabel.wefix.receiver]
 }
+prometheus.scrape "wefix_log_collector" {
+  targets = [{
+    "__address__" = "logs:9100",
+    "job" = "wefix-log-collector",
+    "product" = "wefix",
+    "service_namespace" = "wefix",
+    "environment" = sys.env("MAI_OBSERVABILITY_ENVIRONMENT"),
+    "instance" = sys.env("MAI_OBSERVABILITY_HOST"),
+    "collector" = "wefix-alloy",
+  }]
+  metrics_path = "/metrics"
+  scrape_interval = "30s"
+  scrape_timeout = "5s"
+  follow_redirects = false
+  honor_labels = false
+  honor_timestamps = false
+  sample_limit = 20
+  body_size_limit = "8KiB"
+  forward_to = [prometheus.relabel.wefix.receiver]
+}
 prometheus.relabel "wefix" {
   forward_to = [prometheus.remote_write.grafana_cloud.receiver]
   rule {
     source_labels = ["__name__", "route_group", "status_class", "le", "operation", "outcome", "state"]
-    regex = "wefix_website_http_requests_total;(auth|support|help|processing|waitlist|app|website);(2xx|3xx|4xx|5xx|other);;;;|wefix_website_http_duration_seconds_bucket;(auth|support|help|processing|waitlist|app|website);;(0[.]01|0[.]05|0[.]1|0[.]25|0[.]5|1|1[.]0|2[.]5|5|5[.]0|10|10[.]0|30|30[.]0|[+]Inf);;;|wefix_website_http_duration_seconds_(count|sum);(auth|support|help|processing|waitlist|app|website);;;;;|(wefix_website_log_dropped_total|wefix_website_uptime_seconds|up|scrape_duration_seconds|scrape_samples_scraped);;;;;;|wefix_billing_operations_total;;;;(checkout|webhook|reconciliation|fulfilment|receipt);(success|error|retry|review|ignored);|wefix_billing_(purchases|oldest_state_seconds);;;;;;(pending|paid|fulfilled|review|expired)|wefix_billing_snapshot_up;;;;;;"
+    regex = "wefix_website_http_requests_total;(auth|support|help|processing|waitlist|app|website);(2xx|3xx|4xx|5xx|other);;;;|wefix_website_http_duration_seconds_bucket;(auth|support|help|processing|waitlist|app|website);;(0[.]01|0[.]05|0[.]1|0[.]25|0[.]5|1|1[.]0|2[.]5|5|5[.]0|10|10[.]0|30|30[.]0|[+]Inf);;;|wefix_website_http_duration_seconds_(count|sum);(auth|support|help|processing|waitlist|app|website);;;;;|(wefix_website_log_dropped_total|wefix_website_uptime_seconds|up|scrape_duration_seconds|scrape_samples_scraped);;;;;;|wefix_billing_operations_total;;;;(checkout|webhook|reconciliation|fulfilment|receipt);(success|error|retry|review|ignored);|wefix_billing_(purchases|oldest_state_seconds);;;;;;(pending|paid|fulfilled|review|expired)|wefix_billing_snapshot_up;;;;;;|wefix_log_collector_last_cycle_timestamp_seconds;;;;;;|wefix_log_collector_cycles_total;;;;;(accepted|empty|validation_loss|delivery_failed|drain_failed|delivery_and_validation_failed|configuration_failed|timeout|worker_failed);"
     action = "keep"
   }
   rule {
