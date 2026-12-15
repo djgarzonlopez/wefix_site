@@ -82,3 +82,29 @@ test("fulfilment records a retry on lost allocation response and succeeds on nex
   assert.equal(await service.retryOne(),true);assert.equal(retried,true);assert.equal(fulfilled,false);
   assert.equal(await service.retryOne(),true);assert.equal(fulfilled,true);
 });
+
+test("owner-scoped return rejects foreign sessions before Stripe access",async()=>{
+  let queried=false;
+  const pool={query:async(sql,args)=>{
+    queried=true;
+    assert.match(sql,/session_id=\$1 AND user_id=\$2 AND subject=\$3/);
+    assert.deepEqual(args,[p.session_id,"customer","subject",config.account,config.mode]);
+    return {rows:[]};
+  }};
+  const stripe={account:async()=>assert.fail("foreign session must not access Stripe")};
+  const svc=purchases(pool,stripe,config,null,null,"https://wefix.pics");
+  await assert.rejects(svc.returnStatus(p.session_id,{id:"customer",subject:"subject"}),{status:404});
+  assert.equal(queried,true);
+});
+test("purchase history and status expose only customer-safe fields",async()=>{
+  const row={...p,user_id:"customer",package_id:"small",state:"fulfilled",created_at:"2026-12-01T00:00:00Z",payment_intent:"pi_example"};
+  const user={id:"customer",subject:"subject"};
+  const pool={query:async(sql,args)=>{
+    assert.match(sql,/user_id=\$[12] AND subject=\$[23]/);
+    return {rows:[row]};
+  }};
+  const svc=purchases(pool,{},config,null,null,"https://wefix.pics");
+  const expected={id,packageId:"small",credits:100,amount:500,currency:"eur",state:"fulfilled",createdAt:row.created_at};
+  assert.deepEqual(await svc.status(id,user),expected);
+  assert.deepEqual(await svc.history(user),[expected]);
+});

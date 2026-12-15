@@ -1,0 +1,53 @@
+// Candidate only: register explicitly after native processing and sandbox admission.
+// Never mount this router in the existing hosting-only release.
+import express from "express";
+import {paymentConfig,stripeClient,verifyEvent} from "./stripe.mjs";
+import {purchases} from "./purchases.mjs";
+import {allocateCredits} from "./credit-allocation.mjs";
+import {engine,engineConfigured} from "./engine.mjs";
+const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const fail=status=>Object.assign(new Error("Payment service unavailable"),{status});
+export function billingCandidate(pool,origin,env=process.env,fetchImpl=fetch){
+  const config=paymentConfig(env);
+  // This candidate cannot accept live payments.
+  if(config.mode!=="test"||!engineConfigured(env)||! /^[!-~]{48,512}$/.test(env.MAI_WEFIX_CREDIT_SECRET||"")||
+    env.MAI_WEFIX_CREDIT_SECRET===env.MAI_WEFIX_SERVICE_SECRET)throw fail(503);
+  const stripe=stripeClient(config,fetchImpl);
+  const service=purchases(pool,stripe,config,p=>allocateCredits(p,env,fetchImpl),
+    async u=>{const profile=await engine("profile",u,{},env,fetchImpl);if(!Number.isSafeInteger(profile.credits))throw fail(503);},origin);
+  return {config,service};
+}
+export function registerBillingPreview(app,{user,sameOrigin,noStore,config,service}){
+  if(config.mode!=="test")throw fail(503);
+  const json=express.json({limit:"4kb",strict:true});
+  const route=fn=>async(req,res)=>{
+    noStore(res);
+    try{res.json(await fn(req));}catch(err){const status=[400,401,403,404,409,429].includes(err?.status)?err.status:503;res.status(status).json({error:status===404?"Purchase not found":status===409?"Purchase cannot be resumed. Check your purchase history.":"Payment request could not be completed."});}
+  };
+  const exact=(value,keys)=>value&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).sort().join(",")===[...keys].sort().join(",");
+  const requireJson=req=>{if(!req.is("application/json"))throw fail(400);};
+  app.get("/api/billing/packages",user,route(async()=>({mode:"test",packages:config.packages.map(p=>({id:p.id,credits:p.credits,amount:p.amount,currency:p.currency}))})));
+  app.get("/api/billing/purchases",user,route(async req=>({items:await service.history(req.user)})));
+  app.get("/api/billing/purchases/:id",user,route(req=>service.status(req.params.id,req.user)));
+  app.post("/api/billing/checkout",sameOrigin,user,json,route(async req=>{
+    requireJson(req);
+    if(!exact(req.body,["packageId","purchaseId"])||typeof req.body.packageId!=="string"||
+      !/^[a-z][a-z0-9_-]{0,39}$/.test(req.body.packageId)||typeof req.body.purchaseId!=="string"||
+      !uuid.test(req.body.purchaseId)||req.body.purchaseId==="00000000-0000-0000-0000-000000000000")throw fail(400);
+    return service.start(req.user,req.body.packageId,req.body.purchaseId);
+  }));
+  app.post("/api/billing/return",sameOrigin,user,json,route(async req=>{
+    requireJson(req);
+    if(!exact(req.body,["sessionId"]))throw fail(400);
+    return service.returnStatus(req.body.sessionId,req.user);
+  }));
+  // Register before any application-wide JSON parser. Signature is checked
+  // over the exact raw bytes; Stripe does not send browser cookies or Origin.
+  app.post("/api/stripe/webhook",express.raw({type:"application/json",limit:"256kb",inflate:false}),async(req,res)=>{
+    noStore(res);
+    let event;
+    try{event=verifyEvent(req.body,req.get("stripe-signature"),config.webhook);}catch{return res.sendStatus(400);}
+    try{await service.webhook(event);return res.json({received:true});}
+    catch(err){return res.sendStatus(err?.status===400?400:503);}
+  });
+}
