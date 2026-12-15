@@ -80,6 +80,22 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     await reconcile(sessionId,user);
     return status(p.id,user);
   }
+  async function outstanding(user){
+    const p=(await pool.query("SELECT * FROM wefix_purchases WHERE user_id=$1 AND subject=$2 AND stripe_account=$3 AND stripe_mode=$4 AND state IN ('pending','paid') ORDER BY created_at DESC LIMIT 1",[user.id,user.subject,...scope])).rows[0];
+    if(!p)return null;
+    return publicPurchase(p);
+  }
+  async function recover(id,user){
+    const p=await owned(id,user);
+    if(p.state!=="pending")return {...publicPurchase(p),resumable:false};
+    if(!p.session_id)return {...publicPurchase(p),resumable:Date.now()-new Date(p.created_at).getTime()<23*3600000};
+    await reconcile(p.session_id,user,p.id);
+    const current=await owned(id,user);
+    if(current.state!=="pending")return {...publicPurchase(current),resumable:false};
+    const s=await stripe.session(current.session_id);
+    const valid=s.id===current.session_id&&s.livemode===(config.mode==="live")&&s.mode==="payment"&&s.client_reference_id===current.id&&s.metadata?.wefix_purchase_id===current.id&&s.amount_total===current.amount&&s.currency===current.currency;
+    return {...publicPurchase(current),resumable:valid&&s.status==="open"&&s.payment_status==="unpaid"&&typeof s.client_secret==="string"};
+  }
   async function history(user){
     const result=await pool.query("SELECT * FROM wefix_purchases WHERE user_id=$1 AND subject=$2 AND stripe_account=$3 AND stripe_mode=$4 ORDER BY created_at DESC,id DESC LIMIT 50",
       [user.id,user.subject,...scope]);
@@ -194,5 +210,5 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     }
     return true;
   }
-  return {start,owned,status,returnStatus,history,receipt,reconcile,webhook,reconcilePendingOne,retryOne,newPurchaseId:randomUUID};
+  return {start,owned,status,returnStatus,outstanding,recover,history,receipt,reconcile,webhook,reconcilePendingOne,retryOne,newPurchaseId:randomUUID};
 }
