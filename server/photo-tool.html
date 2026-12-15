@@ -33,7 +33,8 @@
       <div class="panel">
         <button class="btn" type="button" id="photo-signin">Continue with Google</button>
         <p id="si-msg" role="status"></p>
-        <p class="small">Already used WeFix with an email link or another provider? Sign in with Google using the same email, then confirm ownership of your existing account. <a href="/help">Help Centre</a></p>
+        <form id="email-signin-form" hidden><label for="email-signin-address">Email address</label><input id="email-signin-address" type="email" autocomplete="email" required maxlength="254"><button class="btn" type="submit" id="email-signin-send">Email me a sign-in link</button><p id="email-signin-msg" role="status"></p></form>
+        <p class="small">Already used WeFix? Sign in with your existing email to keep your photos and credits. <a href="/help">Help Centre</a></p>
         <p class="small">By continuing you agree to the <a href="/terms.html">terms</a> and <a href="/privacy.html">privacy policy</a>.</p>
       </div>
     </div>
