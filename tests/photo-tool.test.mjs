@@ -39,3 +39,10 @@ test("email link confirmation requires explicit POST and leaves tokens out of UR
   assert.equal(operations.has("email-signin-link"),false);
   assert.match(read("server/auth.mjs"),/storeToken:"hashed"/);
 });
+
+test("transactional delivery is fail closed pending provider selection",async()=>{
+  const email=await import("../server/transactional-email.mjs");
+  assert.equal(email.transactionalEmailAvailable(),false);
+  await assert.rejects(email.sendSigninLink("test@example.invalid","x"));
+  assert.doesNotMatch(read("server/engine.mjs"),/email-signin-link/);
+});
