@@ -4,7 +4,7 @@ const invalid=()=>Object.assign(Error("Payment risk evidence unavailable"),{stat
 const providerId=(value,prefix)=>typeof value==="string"&&new RegExp("^"+prefix+"_[A-Za-z0-9]+$").test(value)&&value.length<=255;
 function first(list){
   if(list?.object!=="list"||!Array.isArray(list.data)||list.data.length>1||typeof list.has_more!=="boolean"||
-    (list.has_more&&list.data.length===0))throw invalid();
+    (list.has_more&&list.data.length===0)||(list.data.length===1&&(!list.data[0]||typeof list.data[0]!=="object"||Array.isArray(list.data[0]))))throw invalid();
   return list.data[0]??null;
 }
 export async function inspectPaymentRisk(stripe,config,p){
