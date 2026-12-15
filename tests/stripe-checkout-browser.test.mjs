@@ -22,9 +22,9 @@ test("initialise named Checkout SDK with wallet policy and confirm without ident
   await assert.rejects(confirmPayment(actions,{...quote,amount:1}));
   await assert.rejects(initialise(factory,{...quote,publishableKey:"pk_live_example"},style));
 });
-test("checkout routes remain unmounted and browser SDK matches server release",()=>{
+test("checkout routes are mounted and browser SDK matches server release",()=>{
   const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
-  assert.doesNotMatch(read("server/index.mjs"),/registerBillingPreview/);
+  assert.match(read("server/index.mjs"),/registerBillingPreview\(app,/);
   assert.ok(read("server/stripe.mjs").includes(STRIPE_JS_URL));
   assert.match(read("js/billing.js"),/confirmPayment\(actions,quote\)/);
   assert.match(read("js/billing.js"),/api\("return"/);
