@@ -25,6 +25,14 @@ export async function migratePurchases(pool){
     ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS reconcile_attempts integer NOT NULL DEFAULT 0;
     ALTER TABLE wefix_purchases DROP CONSTRAINT IF EXISTS wefix_purchases_state_check;
     ALTER TABLE wefix_purchases ADD CONSTRAINT wefix_purchases_state_check CHECK (state IN ('pending','paid','fulfilled','review','expired'));
+    CREATE TABLE IF NOT EXISTS wefix_checkout_limits (
+      user_id text NOT NULL,
+      stripe_account text NOT NULL,
+      stripe_mode text NOT NULL CHECK (stripe_mode IN ('test','live')),
+      window_start timestamptz NOT NULL,
+      attempts integer NOT NULL CHECK (attempts BETWEEN 1 AND 10),
+      PRIMARY KEY(user_id,stripe_account,stripe_mode)
+    );
     CREATE TABLE IF NOT EXISTS wefix_payment_risk_events (
       stripe_account text NOT NULL,
       stripe_mode text NOT NULL CHECK (stripe_mode IN ('test','live')),
