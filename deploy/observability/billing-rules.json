@@ -70,6 +70,28 @@
       "severity": "warning",
       "panel": 3,
       "description": "Review restricted payment evidence; never reverse credits automatically."
+    },
+    {
+      "uid": "wefix-billing-worker-stalled",
+      "title": "WeFix billing worker stalled",
+      "expr": "(time() - max by (instance,payment_mode) ({__name__=~\"wefix_billing_worker_(started_timestamp_seconds|last_cycle_timestamp_seconds)\",job=\"wefix-website\",product=\"wefix\",environment=\"production\",payment_mode=~\"test|live\"})) or on(instance,payment_mode) (max by (instance,payment_mode) (wefix_billing_snapshot_up{job=\"wefix-website\",product=\"wefix\",environment=\"production\",payment_mode=~\"test|live\"}) * 0 + 1000000000)",
+      "op": "gt",
+      "threshold": 300,
+      "pending": "2m",
+      "severity": "critical",
+      "panel": 9,
+      "description": "No completed queue iteration for five minutes or missing worker gauges while billing snapshot metrics are present. Check worker, database and Stripe connectivity."
+    },
+    {
+      "uid": "wefix-billing-worker-unhealthy",
+      "title": "WeFix billing worker unhealthy",
+      "expr": "min by (instance,payment_mode) (wefix_billing_worker_cycle_healthy{job=\"wefix-website\",product=\"wefix\",environment=\"production\",payment_mode=~\"test|live\"}) and on(instance,payment_mode) ((time() - max by (instance,payment_mode) (wefix_billing_worker_started_timestamp_seconds{job=\"wefix-website\",product=\"wefix\",environment=\"production\",payment_mode=~\"test|live\"})) > 180)",
+      "op": "lt",
+      "threshold": 1,
+      "pending": "2m",
+      "severity": "warning",
+      "panel": 10,
+      "description": "Repeated queue iteration failures after startup grace. Inspect sanitized billing worker errors. Provider retries have separate alerts."
     }
   ]
 }
