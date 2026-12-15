@@ -1,6 +1,7 @@
 import {createHmac,randomUUID} from "node:crypto";
 import {Unavailable} from "./provider.mjs";
 export const operations=new Set(["dashboard","config","profile","photos","upload","orders","create-order","cancel-order","results","delete-photo","delete-result","credits","delete-photos","delete-uploads","report","waitlist","media","health"]);
+const migrationOperations=new Set(["migration-start","migration-confirm"]);
 const MAX_JSON=2*1024*1024,MAX_MEDIA=128*1024*1024;
 export function engineConfigured(env=process.env) {
   try {
@@ -10,7 +11,7 @@ export function engineConfigured(env=process.env) {
   } catch{return false;}
 }
 async function raw(operation,user,input,env,fetchImpl) {
-  if(!operations.has(operation)||!engineConfigured(env)||(!user&&!["waitlist","health"].includes(operation)))throw new Unavailable();
+  if((!operations.has(operation)&&!migrationOperations.has(operation))||!engineConfigured(env)||(!user&&!["waitlist","health"].includes(operation)))throw new Unavailable();
   const path="/internal/wefix/v1/"+operation;
   const body=JSON.stringify({identity:user?{subject:user.subject,email:user.email}:null,input});
   const timestamp=String(Math.floor(Date.now()/1000)),nonce=randomUUID();
@@ -28,7 +29,14 @@ async function raw(operation,user,input,env,fetchImpl) {
   return response;
 }
 export async function engine(operation,user,input={},env=process.env,fetchImpl=fetch) {
-  if(operation==="media")throw new Unavailable();
+  if(operation==="media"||!operations.has(operation))throw new Unavailable();
+  return jsonOperation(operation,user,input,env,fetchImpl);
+}
+export async function engineMigration(operation,user,input={},env=process.env,fetchImpl=fetch){
+  if(!migrationOperations.has(operation)||!user)throw new Unavailable();
+  return jsonOperation(operation,user,input,env,fetchImpl);
+}
+async function jsonOperation(operation,user,input,env,fetchImpl){
   const response=await raw(operation,user,input,env,fetchImpl);
   if(!response.body)throw new Unavailable();
   const reader=response.body.getReader(),chunks=[];let size=0;
