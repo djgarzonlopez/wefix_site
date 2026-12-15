@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {requestDeletion,deletionPending,retryErasureOne} from "../server/account-deletion.mjs";
+import {requestDeletion,deletionPending,retryErasureOne,recordSupportResolution,recordFinancialResolution,finaliseLocalDeletion} from "../server/account-deletion.mjs";
 import {eraseRemote,erasureConfigured} from "../server/account-erasure.mjs";
 import {createHmac} from "node:crypto";
 const user={id:"customer",subject:"verified-google-subject",email:"test@example.invalid"};
@@ -69,4 +69,52 @@ test("coordinator retries lost responses, waits for jobs and clears identity onl
     else assert.match(calls[1].sql,outcome==="lost"?/5 minutes/:/1 minute/);
   }
   assert.equal(await retryErasureOne({query:async()=>({rows:[]})},async()=>assert.fail("no candidate")),false);
+});
+
+const deletionId="f83dd588-19e4-443f-8ab3-023a25fe1812",caseRef="efc9c010-99a2-4c09-9da2-160a49f409a1";
+test("support resolution requires explicit bounded evidence and never calls Chatwoot",async()=>{
+  const calls=[],pool={query:async(sql,args)=>{calls.push({sql,args});return {rowCount:1};}};
+  for(const body of [{caseRef,decision:"erased",attest:false},{caseRef:"invalid",decision:"erased",attest:true},{caseRef,decision:"unknown",attest:true}])
+    await assert.rejects(recordSupportResolution(pool,deletionId,body));
+  assert.equal(calls.length,0);
+  assert.equal(await recordSupportResolution(pool,deletionId,{caseRef,decision:"no_data_verified",attest:true}),true);
+  assert.match(calls[0].sql,/state='support'/);
+  assert.match(calls[0].sql,/state='local'/);
+  assert.deepEqual(calls[0].args,[deletionId,caseRef,"no_data_verified"]);
+  assert.equal(await recordFinancialResolution(pool,deletionId,{caseRef,attest:true}),true);
+  assert.match(calls[1].sql,/NOT EXISTS/);
+});
+function localFixture({state="local",support=true,total=0,outstanding=0,financial=false,fail=false}={}){
+  const calls=[],row={user_id:user.id,state,subject:null,email:null,support_case_ref:support?caseRef:null,support_decision:"erased",financial_case_ref:financial?caseRef:null};
+  const conn={query:async(sql,args)=>{
+    calls.push({sql,args});
+    if(sql.startsWith("SELECT user_id"))return {rows:[row]};
+    if(sql.startsWith("SELECT *"))return {rows:[row]};
+    if(sql.startsWith("SELECT count"))return {rows:[{total,outstanding}]};
+    if(fail&&sql.startsWith('DELETE FROM "account"'))throw Error("failure");
+    return {rowCount:1,rows:[]};
+  },release:()=>calls.push({sql:"release"})};
+  return {calls,pool:{connect:async()=>conn}};
+}
+test("local erasure requires remote/support completion and financial clearance",async()=>{
+  for(const options of [{state:"support"},{support:false},{total:1},{total:1,financial:true,outstanding:1}]){
+    const {calls,pool}=localFixture(options);
+    assert.equal(await finaliseLocalDeletion(pool,deletionId),false);
+    assert.ok(!calls.some(c=>c.sql.startsWith("DELETE")));
+  }
+  for(const options of [{},{total:1,financial:true}]){
+    const {calls,pool}=localFixture(options);
+    assert.equal(await finaliseLocalDeletion(pool,deletionId),true);
+    assert.deepEqual(calls.filter(c=>c.sql.startsWith("DELETE")).map(c=>c.sql),['DELETE FROM "session" WHERE "userId"=$1','DELETE FROM "account" WHERE "userId"=$1','DELETE FROM "user" WHERE id=$1']);
+    assert.ok(!calls.some(c=>/^(DELETE FROM|UPDATE) wefix_purchases/.test(c.sql)));
+    assert.equal(calls.at(-2).sql,"COMMIT");
+  }
+});
+test("local erasure rollback and completed receipt replay",async()=>{
+  const a=localFixture({fail:true});
+  await assert.rejects(finaliseLocalDeletion(a.pool,deletionId));
+  assert.equal(a.calls.at(-2).sql,"ROLLBACK");
+  const b=localFixture({state:"complete"});
+  assert.equal(await finaliseLocalDeletion(b.pool,deletionId),true);
+  assert.ok(!b.calls.some(c=>c.sql.startsWith("DELETE")));
 });
