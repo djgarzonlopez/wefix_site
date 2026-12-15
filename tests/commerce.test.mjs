@@ -1,0 +1,84 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createHmac} from "node:crypto";
+import {paymentConfig,stripeClient,verifyEvent,paidSession,API_VERSION} from "../server/stripe.mjs";
+import {allocateCredits} from "../server/credit-allocation.mjs";
+import {purchases} from "../server/purchases.mjs";
+const id="f83dd588-19e4-443f-8ab3-023a25fe1812";
+const pkg={id:"small",price:"price_Example",amount:500,currency:"eur",credits:100};
+const env={STRIPE_MODE:"test",STRIPE_SECRET_KEY:"rk_test_example",STRIPE_PUBLISHABLE_KEY:"pk_test_example",
+  STRIPE_WEBHOOK_SECRET:"whsec_example",STRIPE_ACCOUNT_ID:"acct_example",WEFIX_CREDIT_PACKAGES:JSON.stringify([pkg])};
+const config=paymentConfig(env);
+const p={id,session_id:"cs_test_example",price_id:pkg.price,amount:pkg.amount,currency:pkg.currency,
+  credits:pkg.credits,subject:"subject",email:"test@example.invalid"};
+const s={id:p.session_id,mode:"payment",status:"complete",payment_status:"paid",livemode:false,
+  client_reference_id:id,metadata:{wefix_purchase_id:id},amount_total:500,currency:"eur",payment_intent:"pi_example"};
+const items={has_more:false,data:[{quantity:1,price:{id:pkg.price},amount_total:500}]};
+test("configuration is explicit, bounded and rejects mismatched modes and duplicate prices",()=>{
+  assert.equal(config.packages[0].credits,100);
+  assert.throws(()=>paymentConfig({...env,STRIPE_SECRET_KEY:"sk_live_example"}));
+  assert.throws(()=>paymentConfig({...env,WEFIX_CREDIT_PACKAGES:JSON.stringify([pkg,{...pkg,id:"other"}])}));
+  assert.throws(()=>paymentConfig({...env,WEFIX_CREDIT_PACKAGES:JSON.stringify([{...pkg,credits:true}])}));
+});
+test("Stripe account, Price and Checkout Session use the pinned API and stable idempotency key",async()=>{
+  const calls=[];
+  const stripe=stripeClient(config,async(url,opt)=>{
+    calls.push({url,opt});
+    const body=url.endsWith("/account")?{id:config.account}:url.includes("/prices/")?
+      {id:pkg.price,active:true,type:"one_time",unit_amount:500,currency:"eur",livemode:false,billing_scheme:"per_unit"}:s;
+    return Response.json(body);
+  });
+  await stripe.account();await stripe.price(pkg);await stripe.create(p,"https://wefix.pics");
+  assert.equal(calls[2].opt.headers["Stripe-Version"],API_VERSION);
+  assert.equal(calls[2].opt.headers["Idempotency-Key"],"wefix-purchase-"+id);
+  assert.equal(calls[2].opt.body.get("mode"),"payment");
+  assert.equal(calls[2].opt.body.get("ui_mode"),"elements");
+  assert.equal(calls[2].opt.body.get("line_items[0][price]"),pkg.price);
+  assert.equal(calls[2].opt.body.get("return_url"),"https://wefix.pics/billing/return?session_id={CHECKOUT_SESSION_ID}");
+  await assert.rejects(stripeClient(config,async()=>Response.json({id:"acct_other"})).account());
+  await assert.rejects(stripeClient(config,async()=>Response.json({id:pkg.price,unit_amount:1})).price(pkg));
+});
+test("raw body signature, timestamp and strict hex length",()=>{
+  const raw=Buffer.from(JSON.stringify({id:"evt_example",type:"checkout.session.completed",livemode:false,data:{object:s}}));
+  const now=1700000000;
+  const sig=createHmac("sha256",config.webhook).update(now+".").update(raw).digest("hex");
+  const header="t="+now+",v1="+sig;
+  assert.equal(verifyEvent(raw,header,config.webhook,now).id,"evt_example");
+  assert.throws(()=>verifyEvent(Buffer.concat([raw,Buffer.from(" ")]),header,config.webhook,now));
+  assert.throws(()=>verifyEvent(raw,header,config.webhook,now+301));
+  assert.throws(()=>verifyEvent(raw,header+"a",config.webhook,now));
+});
+test("payment proof binds mode, owner reference, amount, currency and exact line item",()=>{
+  assert.equal(paidSession(p,s,items,"test"),true);
+  for(const delta of [{payment_status:"unpaid"},{livemode:true},{amount_total:499},{currency:"usd"},{client_reference_id:"other"},{payment_intent:null}])
+    assert.equal(paidSession(p,{...s,...delta},items,"test"),false);
+  assert.equal(paidSession(p,s,{...items,has_more:true},"test"),false);
+});
+test("credit transport uses separate secret, fresh nonce and stable purchase ID",async()=>{
+  const e={MAI_WEFIX_CONTROL_URL:"https://control.example.invalid",MAI_WEFIX_SERVICE_SECRET:"a".repeat(48),MAI_WEFIX_CREDIT_SECRET:"b".repeat(48)};
+  const nonces=[];
+  const transport=async(url,opt)=>{
+    assert.equal(url,e.MAI_WEFIX_CONTROL_URL+"/internal/wefix/v1/grant-credits");
+    const h=opt.headers;nonces.push(h["x-wefix-nonce"]);
+    const expected=createHmac("sha256",e.MAI_WEFIX_CREDIT_SECRET).update(h["x-wefix-timestamp"]+"\n"+h["x-wefix-nonce"]+"\n/internal/wefix/v1/grant-credits\n"+opt.body).digest("hex");
+    assert.equal(h["x-wefix-signature"],expected);
+    assert.deepEqual(JSON.parse(opt.body).input,{purchase_id:id,credits:100});
+    return Response.json({purchase_id:id,credits:100,state:"granted"});
+  };
+  assert.equal(await allocateCredits(p,e,transport),"granted");
+  assert.equal(await allocateCredits(p,e,transport),"granted");
+  assert.notEqual(nonces[0],nonces[1]);
+  await assert.rejects(allocateCredits(p,{...e,MAI_WEFIX_CREDIT_SECRET:e.MAI_WEFIX_SERVICE_SECRET},transport));
+});
+test("fulfilment records a retry on lost allocation response and succeeds on next delivery",async()=>{
+  let attempts=0,fulfilled=false,retried=false;
+  const pool={query:async(sql,args)=>{
+    if(sql.startsWith("WITH candidate"))return {rows:[{...p,attempts:++attempts}]};
+    if(sql.includes("interval '5 minutes'")){retried=true;return {rowCount:1};}
+    if(sql.includes("SET state=$2")){fulfilled=args[1]==="fulfilled";return {rowCount:1};}
+    throw Error("Unexpected query");
+  }};
+  const service=purchases(pool,{},config,async()=>{if(attempts===1)throw Error("lost");return "granted";},null,"https://wefix.pics");
+  assert.equal(await service.retryOne(),true);assert.equal(retried,true);assert.equal(fulfilled,false);
+  assert.equal(await service.retryOne(),true);assert.equal(fulfilled,true);
+});
