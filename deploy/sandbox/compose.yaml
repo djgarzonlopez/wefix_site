@@ -1,0 +1,50 @@
+name: wefix-stripe-sandbox
+services:
+  sandbox-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: wefix_sandbox
+      POSTGRES_USER: wefix_sandbox
+      POSTGRES_PASSWORD: ${WEFIX_SANDBOX_DB_PASSWORD:?required}
+    volumes:
+      - sandbox-data:/var/lib/postgresql/data
+    networks: [sandbox-db]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wefix_sandbox -d wefix_sandbox"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  sandbox:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    command: ["node", "server/sandbox-runtime.mjs"]
+    environment:
+      WEFIX_SANDBOX_ADMISSION: local-disposable-test-only
+      WEFIX_SANDBOX_ORIGIN: http://localhost:3080
+      WEFIX_SANDBOX_DB_PASSWORD: ${WEFIX_SANDBOX_DB_PASSWORD:?required}
+      WEFIX_SANDBOX_ACCESS_TOKEN: ${WEFIX_SANDBOX_ACCESS_TOKEN:?required}
+      MAI_METRICS_TOKEN: ${MAI_METRICS_TOKEN:?required}
+      STRIPE_MODE: test
+      STRIPE_ACCOUNT_ID: ${STRIPE_ACCOUNT_ID:?required}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:?required}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:?required}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?required}
+      WEFIX_CREDIT_PACKAGES: ${WEFIX_CREDIT_PACKAGES:?required}
+    ports:
+      - "127.0.0.1:3080:3000"
+    networks: [sandbox-db, sandbox-egress]
+    depends_on:
+      sandbox-db:
+        condition: service_healthy
+    stop_grace_period: 90s
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    read_only: true
+    tmpfs: ["/tmp"]
+networks:
+  sandbox-db:
+    internal: true
+  sandbox-egress: {}
+volumes:
+  sandbox-data: {}
