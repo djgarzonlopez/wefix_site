@@ -15,13 +15,13 @@ export class Telemetry {
     this.hist=new Map(groups.map(g=>[g,{b:bounds.map(()=>0),count:0,sum:0}]));
     this.logs=[];this.dropped=0;this.lastNs=0n;
   }
-  observe(group,status,durationMs,logsEnabled) {
+  observe(group,status,durationMs,logsEnabled,requestId) {
     if(!groups.includes(group)||!Number.isInteger(status)||status<100||status>599||!Number.isFinite(durationMs)||durationMs<0)return;
     const c=status>=200?Math.floor(status/100)+"xx":"other",key=group+":"+c;
     this.counts.set(key,this.counts.get(key)+1);
     const h=this.hist.get(group),s=durationMs/1000;h.count++;h.sum+=s;
     bounds.forEach((v,i)=>{if(s<=v)h.b[i]++;});
-    const line=JSON.stringify({schema:1,event:"http_response",operation:group,status,duration_ms:Math.min(3600000,Math.round(durationMs))});
+    const line=JSON.stringify({schema:1,event:"http_response",operation:group,status,...(typeof requestId==="string"&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(requestId)?{requestId}:{}),duration_ms:Math.min(3600000,Math.round(durationMs))});
     if(logsEnabled){
       const now=this.clock();let ns=BigInt(now)*1000000n;if(ns<=this.lastNs)ns=this.lastNs+1n;this.lastNs=ns;
       this.prune(now);
