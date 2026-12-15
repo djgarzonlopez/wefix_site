@@ -1,6 +1,6 @@
 // No customer identifiers, raw provider errors, amounts or payment IDs in metrics.
 const states=["pending","paid","fulfilled","review","expired"];
-const operations=["checkout","webhook","reconciliation","fulfilment","receipt"];
+const operations=["checkout","webhook","reconciliation","fulfilment","receipt","risk_reconciliation"];
 const outcomes=["success","error","retry","review","ignored"];
 export class BillingMetrics {
   constructor(){this.workerStart=0;this.workerLast=0;this.workerHealthy=0;this.counts=new Map(operations.flatMap(o=>outcomes.map(v=>[o+":"+v,0])));}
@@ -29,7 +29,11 @@ export async function billingSnapshot(pool,config){
   if(!["test","live"].includes(config?.mode)||!/^acct_[A-Za-z0-9]+$/.test(config.account||""))throw Error("Invalid billing metrics scope");
   const rows=(await pool.query(`
     SELECT state,count(*)::float8 AS count,
-      greatest(0,coalesce(max(extract(epoch FROM now()-CASE WHEN state='paid' THEN coalesce(paid_verified_at,created_at) ELSE updated_at END)),0))::float8 AS oldest_seconds
+      greatest(0,coalesce(max(extract(epoch FROM now()-CASE WHEN state='paid' THEN coalesce(paid_verified_at,created_at) ELSE updated_at END)),0))::float8 AS oldest_seconds,
+      (count(*) FILTER (WHERE state='fulfilled' AND payment_intent IS NOT NULL
+        AND coalesce(risk_checked_at,updated_at)+interval '1 day'<=now()))::float8 AS risk_due,
+      greatest(0,coalesce(max(extract(epoch FROM now()-(coalesce(risk_checked_at,updated_at)+interval '1 day')))
+        FILTER (WHERE state='fulfilled' AND payment_intent IS NOT NULL),0))::float8 AS risk_overdue_seconds
     FROM wefix_purchases WHERE stripe_account=$1 AND stripe_mode=$2 GROUP BY state
   `,[config.account,config.mode])).rows;
   const out=["# TYPE wefix_billing_purchases gauge","# TYPE wefix_billing_oldest_state_seconds gauge"];
@@ -39,6 +43,11 @@ export async function billingSnapshot(pool,config){
     if(!Number.isFinite(count)||count<0||!Number.isFinite(age)||age<0)throw Error("Invalid billing metrics snapshot");
     out.push('wefix_billing_purchases{state="'+state+'",payment_mode="'+config.mode+'"} '+count);
     out.push('wefix_billing_oldest_state_seconds{state="'+state+'",payment_mode="'+config.mode+'"} '+age);
+  }
+  const fulfilled=rows.find(x=>x.state==="fulfilled");
+  for(const [name,value] of [["risk_due",fulfilled?.risk_due??0],["risk_overdue_seconds",fulfilled?.risk_overdue_seconds??0]]){
+    if(!Number.isFinite(value)||value<0)throw Error("Invalid risk snapshot");
+    out.push('# TYPE wefix_billing_'+name+' gauge','wefix_billing_'+name+'{payment_mode="'+config.mode+'"} '+value);
   }
   return out.join("\n")+"\n";
 }
