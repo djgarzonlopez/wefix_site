@@ -86,6 +86,8 @@ addEventListener("hashchange", route);
 function showSignin() {
   $("#v-migration").hidden=true; $("#migration-code").value=""; $("#migration-form").hidden=true;
   ME = null; clearTimeout(POLL); PHOTOS.clear(); RESULTS=[]; SEL=null; pendingJob=null;
+  for(const li of CARDS.values())li.remove(); CARDS.clear();
+  for(const id of ["up-msg","go-msg","jobs-msg","photos-msg","credits-msg","data-msg","vw-msg"])say($("#"+id),"");
   VIEWS.forEach(n => { $("#v-" + n).hidden = true; });
   $("#tabs").hidden = true; $("#who").hidden = true; $("#v-signin").hidden = false;
 }
@@ -435,8 +437,8 @@ $("#del-photos").addEventListener("click", async () => {
     let me;
     try{me=await api("profile");}catch(err){if(err.status===403){showMigration();return;}throw err;}
     if (!me || me.signed_in === false) { showSignin(); return; }
-    ME = me; setCredits(me.credits);
     CFG = await api("config");
+    ME = me; setCredits(me.credits);
     $("#v-signin").hidden = true; $("#tabs").hidden = false; $("#who").hidden = false;
     updateGo(); route();
     await loadPhotos().catch(err=>showFailure($("#up-msg"),err,"photos"));
