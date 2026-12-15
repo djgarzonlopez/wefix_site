@@ -12,7 +12,7 @@ export function registerProcessingPreview(app,{user,sameOrigin,noStore,nativeEma
     noStore(res);
     const html=await readFile(fileURLToPath(new URL("./photo-tool.html",import.meta.url)),"utf8");
     let document=nativeEmailEnabled?html.replace('id="email-signin-form" hidden','id="email-signin-form"'):html;
-    if(billingPreviewEnabled)document=document.replace('<p class="small">Buying credits opens at launch.</p>','<p class="row"><a class="btn" href="/billing/checkout">Buy credits (sandbox)</a></p>');
+    if(billingPreviewEnabled)document=document.replace('<p class="small">Buying credits opens at launch.</p>','<p class="row"><a class="btn" href="/billing/checkout">Buy credits (sandbox)</a> <a class="btn ghost" href="/billing/history">Purchase history</a></p>');
     res.type("html").send(document);
   });
   app.post("/api/wefix/profile",sameOrigin,user,express.json({limit:"16kb"}),async(req,res)=>{
