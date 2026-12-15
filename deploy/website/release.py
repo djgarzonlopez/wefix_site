@@ -186,26 +186,34 @@ def private_dir(p):
             "Unsafe or unenrolled host directory")
 
 
-def read_private(p):
+def read_owned(p, mode):
     s = p.lstat()
-    require(stat.S_ISREG(s.st_mode) and s.st_uid == 0 and stat.S_IMODE(s.st_mode) == 0o600,
-            "Unsafe protected file")
+    require(stat.S_ISREG(s.st_mode) and s.st_uid == 0 and stat.S_IMODE(s.st_mode) == mode,
+            "Unsafe root-owned file")
     return p.read_bytes()
 
 
-def write_private(p, data):
+def read_private(p):
+    return read_owned(p, 0o600)
+
+
+def write_owned(p, data, mode=0o600):
     if isinstance(data, str):
         data = data.encode("utf-8")
     fd, name = tempfile.mkstemp(prefix=".write-", dir=p.parent)
     try:
         with os.fdopen(fd, "wb") as file:
-            os.fchmod(file.fileno(), 0o600)
+            os.fchmod(file.fileno(), mode)
             file.write(data)
             file.flush()
             os.fsync(file.fileno())
         os.replace(name, p)
     finally:
         Path(name).unlink(missing_ok=True)
+
+
+def write_private(p, data):
+    write_owned(p, data, 0o600)
 
 
 def call(args, *, label, env=None, data=None, output=None, timeout=120, allow_failure=False):
@@ -248,14 +256,16 @@ def stage_release(r, files):
         private_dir(dest)
         require(read_private(dest/"release.json") == evidence, "Immutable release bundle already differs")
         for p, v in files.items():
-            require(read_private(dest/p) == v.encode(), "Stored release file differs")
+            require(read_owned(dest/p, 0o644) == v.encode(), "Stored release file differs")
         return
     temp = Path(tempfile.mkdtemp(prefix=".release-", dir=dest.parent))
     try:
         for p, v in files.items():
             target = temp/p
             target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            write_private(target, v)
+            # Non-secret release source is readable to non-root bind-mounted collectors.
+            # The host release parent remains root-only; runtime env stays 0600.
+            write_owned(target, v, 0o644)
         write_private(temp/"release.json", evidence)
         os.rename(temp, dest)
     finally:
@@ -305,7 +315,7 @@ def verify_runtime(cid, r, smoke_help=False):
                 "releaseTag":r["tag"], "releaseSha":r["sha"]}
     for _ in range(45):
         try:
-            response = probe(cid, "/health/ready", request_id)
+            response = probe(cid, "/health/ready", "")
             if response["status"] == 200 and json.loads(response["body"]) == expected:
                 break
         except (Hold, ValueError, subprocess.TimeoutExpired):
@@ -313,6 +323,8 @@ def verify_runtime(cid, r, smoke_help=False):
         time.sleep(2)
     else:
         raise Hold("Website local readiness did not report the expected release")
+    proof = probe(cid, "/health/ready", request_id)
+    require(proof["status"] == 200 and json.loads(proof["body"]) == expected, "Correlated readiness response failed")
     logs = docker("logs", "--tail", "300", cid, label="Cannot read candidate-local proof").stdout
     rows = []
     for line in logs.splitlines():
@@ -339,7 +351,11 @@ def verify_runtime(cid, r, smoke_help=False):
 def verify_loopback(r):
     # Check the real bound app port; no DNS/TLS/edge modification is allowed here.
     import urllib.request
-    with urllib.request.urlopen("http://127.0.0.1:8082/health/ready", timeout=10) as response:
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    with opener.open("http://127.0.0.1:8082/health/ready", timeout=10) as response:
         data = json.load(response)
     require(data.get("status") == "ok" and data.get("releaseSha") == r["sha"] and data.get("releaseTag") == r["tag"],
             "Loopback port is not serving the selected release")

@@ -70,7 +70,7 @@ has the required packages, capacity, firewall, ingress or backups.
 Require amd64 Linux, at least 4 GB RAM, at least 5 GiB free after provisioning
 (and adequate long-term image/data/backup storage), Docker Engine,
 Compose v2, Python 3, outbound HTTPS, and local port 8082 available.
-Inspect existing mAIstudio routes/services before enrollment. Neither the
+Inspect existing mAIstudio routes/services before enrollment. Require that no public reverse-proxy route exposes port 8082 until the separate cutover is approved. Neither the
 workflow nor its receiver installs packages, changes SSH/firewall/Caddy,
 resizes servers, opens DNS or modifies the other website.
 
@@ -134,7 +134,7 @@ credentials and previous protected env snapshots. Backup retention,
 off-host copy, full restore rehearsal and disk monitoring are separate
 host acceptance prerequisites.
 
-Metrics/logs files and exact release collector source are staged, but
+Metrics/logs files and exact release collector source are staged (non-secret source files 0644 inside a root-only release directory, to permit non-root read-only bind mounts), but
 collectors are not activated by this workflow. After admission, start
 them from the accepted release directory using their separate Compose
 projects and the corresponding /etc/wefix env files. Existing mAIstudio
