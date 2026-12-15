@@ -1,0 +1,96 @@
+import importlib.util
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("wefix_release", ROOT/"deploy/website/release.py")
+release = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(release)
+
+
+def fixture():
+    c = {
+        "BETTER_AUTH_URL":"https://wefix.pics",
+        "BETTER_AUTH_TRUSTED_ORIGINS":"https://wefix.pics",
+        "GOOGLE_CLIENT_ID":"fixture.apps.googleusercontent.com",
+        "GOOGLE_CLIENT_SECRET":"GOCSPX-fixture-only-not-real",
+        "BETTER_AUTH_SECRET":"b"*64,
+        "POSTGRES_PASSWORD":"p"*63+"+",
+        "CHATWOOT_BASE_URL":"https://support.rogueterrapin.io",
+        "CHATWOOT_HELP_CENTRE_PORTAL_SLUG":"wefix",
+        "CHATWOOT_ACCOUNT_ID":"5","CHATWOOT_INBOX_ID":"9",
+        "CHATWOOT_API_ACCESS_TOKEN":"c"*32,
+        "MAI_WEFIX_CONTROL_URL":"https://control.example.invalid",
+        "MAI_WEFIX_SERVICE_SECRET":"s"*64,
+        "MAI_METRICS_TOKEN":"m"*64,"MAI_LOGS_TOKEN":"l"*64,
+        "MAI_OBSERVABILITY_HOST":"wefix-website-01","MAI_OBSERVABILITY_ENVIRONMENT":"production",
+        "MAI_REMOTE_WRITE_URL":"https://prometheus-prod-72-prod-eu-west-4.grafana.net/api/prom/push",
+        "MAI_GRAFANA_METRICS_USER":"3851503","MAI_GRAFANA_METRICS_TOKEN":"glc_"+"g"*64,
+        "MAI_LOGS_HOST":"wefix-website-01","MAI_LOGS_ENVIRONMENT":"production",
+        "MAI_LOKI_URL":"https://logs-prod-050-prod-eu-west-4.grafana.net/loki/api/v1/push",
+        "MAI_GRAFANA_LOGS_USER":"1921419","MAI_GRAFANA_LOGS_TOKEN":"glc_"+"h"*64,
+    }
+    c["MAI_SUPPORT_CREDENTIAL_ADMISSION"]=release.admission(c["CHATWOOT_API_ACCESS_TOKEN"])
+    return c
+
+
+class ReleaseContract(unittest.TestCase):
+    def test_scoped_config_and_encoded_db_url(self):
+        c=fixture()
+        out=release.render_config(c)
+        self.assertIn("DATABASE_URL=postgresql://wefix:"+"p"*63+"%2B@db:5432/wefix\n",out["website.env"])
+        self.assertNotIn(c["MAI_GRAFANA_METRICS_TOKEN"],out["website.env"])
+        self.assertNotIn(c["MAI_GRAFANA_LOGS_TOKEN"],out["website.env"])
+        self.assertNotIn(c["CHATWOOT_API_ACCESS_TOKEN"],out["observability.env"])
+        self.assertNotIn(c["BETTER_AUTH_SECRET"],out["logs.env"])
+        self.assertIn(c["MAI_METRICS_TOKEN"],out["observability.env"])
+        self.assertIn(c["MAI_LOGS_TOKEN"],out["logs.env"])
+
+    def test_bad_values_are_rejected_without_echoing_secrets(self):
+        for k,v in [
+            ("CHATWOOT_ACCOUNT_ID","4"),("CHATWOOT_INBOX_ID","6"),
+            ("MAI_SUPPORT_CREDENTIAL_ADMISSION","v2:"+"0"*64),
+            ("MAI_WEFIX_CONTROL_URL","https://djgl.lol/app"),
+            ("MAI_LOGS_TOKEN","m"*64),("MAI_METRICS_TOKEN","glc_"+"g"*64),
+            ("POSTGRES_PASSWORD","contains$interpolation"),
+            ("GOOGLE_CLIENT_SECRET","secret\nMALICIOUS=1"),
+            ("MAI_LOGS_ENVIRONMENT","staging"),
+        ]:
+            with self.subTest(k=k):
+                with self.assertRaises(release.Hold) as e:
+                    release.validate_config({**fixture(),k:v})
+                self.assertNotIn("MALICIOUS=1",str(e.exception))
+        c=fixture()
+        del c["POSTGRES_PASSWORD"]
+        with self.assertRaises(release.Hold):
+            release.validate_config(c)
+
+    def test_exact_release_and_bundle(self):
+        r={"tag":"v1.0.0","sha":"a"*40,"image":release.REPOSITORY+"@sha256:"+"b"*64}
+        payload={"release":r,"config":fixture(),
+                 "files":{p:(ROOT/p).read_text() for p in release.BUNDLE},
+                 "registry":{"user":"github-actions[bot]","token":"x"*64}}
+        release.validate_payload(payload)
+        for bad in [{"tag":"main"},{"tag":"v01.0.0"},{"image":release.REPOSITORY+":latest"},{"sha":"0"*40}]:
+            with self.assertRaises(release.Hold):
+                release.validate_release({**r,**bad})
+        payload["files"]["../../etc/passwd"]="bad"
+        with self.assertRaises(release.Hold):
+            release.validate_payload(payload)
+
+    def test_workflow_boundary(self):
+        ci=(ROOT/".github/workflows/ci.yml").read_text()
+        deploy=(ROOT/".github/workflows/deploy-production.yml").read_text()
+        self.assertEqual(sorted(p.name for p in (ROOT/".github/workflows").glob("*.yml")),["ci.yml","deploy-production.yml"])
+        self.assertIn("name: CI\n",ci)
+        self.assertIn("branches: [main]",ci)
+        self.assertNotIn("secrets.",ci)
+        self.assertIn("name: Deploy Production\n",deploy)
+        self.assertIn("on:\n  workflow_dispatch:",deploy)
+        self.assertNotIn("\n  push:",deploy)
+        self.assertIn("required-gate-name: CI",deploy)
+        self.assertIn("StrictHostKeyChecking=yes",deploy)
+        self.assertNotIn("ssh-keyscan",deploy)
+        self.assertNotIn("environment:\n",deploy.split("\n  deploy:",1)[0])
+        self.assertIn("environment:\n      name: production",deploy)
+        self.assertIn("persist-credentials: false",deploy)
