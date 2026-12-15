@@ -1,0 +1,14 @@
+# Candidate vhost for the independent website server. Review existing Caddy config first.
+wefix.pics {
+  encode zstd gzip
+  header Strict-Transport-Security "max-age=31536000"
+  @private path /metrics /metrics/* /readyz /internal/*
+  respond @private 404
+  request_body {
+    max_size 36MB
+  }
+  reverse_proxy 127.0.0.1:8082
+}
+www.wefix.pics {
+  redir https://wefix.pics{uri} permanent
+}

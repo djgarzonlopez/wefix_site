@@ -1,0 +1,71 @@
+logging {
+  level = "info"
+  format = "json"
+}
+prometheus.scrape "wefix_website" {
+  targets = [{
+    "__address__" = "website:3000",
+    "job" = "wefix-website",
+    "product" = "wefix",
+    "service_namespace" = "wefix",
+    "environment" = sys.env("MAI_OBSERVABILITY_ENVIRONMENT"),
+    "instance" = sys.env("MAI_OBSERVABILITY_HOST"),
+    "collector" = "wefix-alloy",
+  }]
+  metrics_path = "/metrics"
+  scrape_interval = "30s"
+  scrape_timeout = "10s"
+  follow_redirects = false
+  honor_labels = false
+  honor_timestamps = false
+  sample_limit = 160
+  body_size_limit = "64KiB"
+  authorization {
+    type = "Bearer"
+    credentials = sys.env("MAI_METRICS_TOKEN")
+  }
+  forward_to = [prometheus.relabel.wefix.receiver]
+}
+prometheus.relabel "wefix" {
+  forward_to = [prometheus.remote_write.grafana_cloud.receiver]
+  rule {
+    source_labels = ["__name__", "route_group", "status_class", "le"]
+    regex = "wefix_website_http_requests_total;(auth|support|help|processing|waitlist|app|website);(2xx|3xx|4xx|5xx|other);|wefix_website_http_duration_seconds_bucket;(auth|support|help|processing|waitlist|app|website);;(0[.]01|0[.]05|0[.]1|0[.]25|0[.]5|1|1[.]0|2[.]5|5|5[.]0|10|10[.]0|30|30[.]0|[+]Inf)|wefix_website_http_duration_seconds_(count|sum);(auth|support|help|processing|waitlist|app|website);;|(wefix_website_log_dropped_total|wefix_website_uptime_seconds|up|scrape_duration_seconds|scrape_samples_scraped);;;"
+    action = "keep"
+  }
+  rule {
+    regex = "__name__|job|product|service_namespace|environment|instance|collector|route_group|status_class|le"
+    action = "labelkeep"
+  }
+}
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = sys.env("MAI_REMOTE_WRITE_URL")
+    follow_redirects = false
+    proxy_from_environment = false
+    send_exemplars = false
+    send_native_histograms = false
+    basic_auth {
+      username = sys.env("MAI_GRAFANA_METRICS_USER")
+      password = sys.env("MAI_GRAFANA_METRICS_TOKEN")
+    }
+    tls_config {
+      insecure_skip_verify = false
+    }
+    metadata_config {
+      send = false
+    }
+    queue_config {
+      min_shards = 1
+      max_shards = 2
+      capacity = 500
+      max_samples_per_send = 100
+      sample_age_limit = "1h"
+    }
+  }
+  wal {
+    truncate_frequency = "5m"
+    min_keepalive_time = "5m"
+    max_keepalive_time = "2h"
+  }
+}

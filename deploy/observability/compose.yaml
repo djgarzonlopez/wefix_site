@@ -1,0 +1,46 @@
+# Dormant until the guarded reconciler admits the metrics configuration.
+# Separate lifecycle: website updates cannot remove or start this collector.
+name: wefix-observability
+services:
+  alloy:
+    profiles: [metrics]
+    image: grafana/alloy:v1.16.1
+    restart: "on-failure:3"
+    init: true
+    user: "473:473"
+    entrypoint: ["/bin/sh", "/etc/alloy/activate.sh"]
+    command: ["--run"]
+    environment:
+      MAI_METRICS_TOKEN: ${MAI_METRICS_TOKEN:-}
+      MAI_OBSERVABILITY_HOST: ${MAI_OBSERVABILITY_HOST:-}
+      MAI_OBSERVABILITY_ENVIRONMENT: ${MAI_OBSERVABILITY_ENVIRONMENT:-}
+      MAI_REMOTE_WRITE_URL: ${MAI_REMOTE_WRITE_URL:-}
+      MAI_GRAFANA_METRICS_USER: ${MAI_GRAFANA_METRICS_USER:-}
+      MAI_GRAFANA_METRICS_TOKEN: ${MAI_GRAFANA_METRICS_TOKEN:-}
+    labels:
+      com.wefix.collector.revision: "${MAI_COLLECTOR_REVISION:-manual}"
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 128
+    cpus: 0.5
+    mem_limit: 512m
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - ./activate.sh:/etc/alloy/activate.sh:ro
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - cloud-metrics-data:/var/lib/alloy/data
+    networks: [telemetry, egress]
+networks:
+  telemetry:
+    external: true
+    name: wefix-website_telemetry
+  egress: {}
+volumes:
+  cloud-metrics-data: {}

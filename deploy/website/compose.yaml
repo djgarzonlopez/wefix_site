@@ -1,0 +1,46 @@
+name: wefix-website
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: wefix
+      POSTGRES_USER: wefix
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes: [auth-db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U wefix -d wefix"]
+      interval: 5s
+      retries: 20
+  migrate:
+    image: wefix-website:local
+    build:
+      context: ../..
+    env_file: website.env
+    command: ["node","server/migrate-auth.mjs"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+  website:
+    image: wefix-website:local
+    restart: unless-stopped
+    env_file: website.env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [default, telemetry]
+    ports: ["127.0.0.1:8082:3000"]
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 512m
+volumes:
+  auth-db: {}
+
+networks:
+  telemetry:
+    name: wefix-website_telemetry
+    internal: true
