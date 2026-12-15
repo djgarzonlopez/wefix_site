@@ -7,11 +7,13 @@ import {pipeline} from "node:stream/promises";
 import {engine,engineMedia,engineMigration,operations} from "./engine.mjs";
 import {fileURLToPath} from "node:url";
 import {readFile} from "node:fs/promises";
-export function registerProcessingPreview(app,{user,sameOrigin,noStore,nativeEmailEnabled=false,accountMigrationEnabled=false}) {
+export function registerProcessingPreview(app,{user,sameOrigin,noStore,nativeEmailEnabled=false,accountMigrationEnabled=false,billingPreviewEnabled=false}) {
   app.get("/app",async(_req,res)=>{
     noStore(res);
     const html=await readFile(fileURLToPath(new URL("./photo-tool.html",import.meta.url)),"utf8");
-    res.type("html").send(nativeEmailEnabled?html.replace('id="email-signin-form" hidden','id="email-signin-form"'):html);
+    let document=nativeEmailEnabled?html.replace('id="email-signin-form" hidden','id="email-signin-form"'):html;
+    if(billingPreviewEnabled)document=document.replace('<p class="small">Buying credits opens at launch.</p>','<p class="row"><a class="btn" href="/billing/checkout">Buy credits (sandbox)</a></p>');
+    res.type("html").send(document);
   });
   app.post("/api/wefix/profile",sameOrigin,user,express.json({limit:"16kb"}),async(req,res)=>{
     if(!req.is("application/json")||!req.body||Object.keys(req.body).length) return res.sendStatus(400);

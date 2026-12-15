@@ -37,7 +37,7 @@ export function purchases(pool,stripe,config,allocate,provision,origin){
       s.status!=="open"||typeof s.client_secret!=="string")throw error(409);
     const updated=await pool.query("UPDATE wefix_purchases SET session_id=$2,updated_at=now() WHERE id=$1 AND state='pending' AND (session_id IS NULL OR session_id=$2)",[p.id,s.id]);
     if(updated.rowCount!==1)throw error(409);
-    return {id:p.id,clientSecret:s.client_secret,publishableKey:config.publishable,amount:p.amount,currency:p.currency,credits:p.credits};
+    return {id:p.id,sessionId:s.id,clientSecret:s.client_secret,publishableKey:config.publishable,amount:p.amount,currency:p.currency,credits:p.credits};
   }
   async function reconcile(sessionId,owner=null){
     if(typeof sessionId!=="string"||!/^cs_(test|live)_[A-Za-z0-9]+$/.test(sessionId))throw error(400);
