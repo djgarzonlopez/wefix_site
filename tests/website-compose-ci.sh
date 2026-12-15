@@ -23,6 +23,12 @@ DATABASE_URL=postgresql://wefix:ci-fixture-password@db:5432/wefix
 MAI_LOGS_ENVIRONMENT=production
 CHATWOOT_BASE_URL=https://support.rogueterrapin.io
 CHATWOOT_HELP_CENTRE_PORTAL_SLUG=wefix
+STRIPE_MODE=test
+STRIPE_ACCOUNT_ID=acct_ciFixture
+STRIPE_SECRET_KEY=sk_test_ciFixture
+STRIPE_PUBLISHABLE_KEY=pk_test_ciFixture
+STRIPE_WEBHOOK_SECRET=whsec_ciFixture
+WEFIX_CREDIT_PACKAGES='[{"id":"small","price":"price_CiFixture","credits":10,"amount":100,"currency":"eur"}]'
 ENV
 "${compose[@]}" config --quiet
 docker build --build-arg "RELEASE_TAG=$tag" --build-arg "RELEASE_SHA=$sha" -t "$WEFIX_IMAGE" .
