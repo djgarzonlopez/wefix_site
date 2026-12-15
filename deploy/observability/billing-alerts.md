@@ -1,14 +1,26 @@
-# WeFix Stripe sandbox alert specification
+# WeFix Stripe billing observability
 
-Do not provision active rules until the isolated sandbox runtime has been admitted, the authenticated /metrics handler has appended billingCandidate.exposition(), the worker is running, and the collector environment label is verified. The dashboard's constant environment must match that admitted non-production label (default sandbox). Never point this candidate at production. Use Grafana Cloud datasource grafanacloud-prom, folder WeFix Observability. All thresholds below are initial proposed operational defaults, not commercial policy. Evaluate every minute, use a 5-minute recovery hold where supported. No data before admission is expected; after admission missing metrics must be investigated independently of a zero backlog. Use max rather than sum for replicated database snapshots.
+The website uses the production hosting environment with Stripe test credentials before launch. The `environment` label identifies hosting; `payment_mode` identifies Stripe test or live. Never sum test and live payment records. Database snapshots use max across replicas.
 
-| Rule | PromQL | Condition | Pending |
-| --- | --- | --- | --- |
-| Billing snapshot unhealthy | min(wefix_billing_snapshot_up{job="wefix-website",product="wefix",environment="sandbox"}) | below 1 | 2m |
-| Billing metrics absent | absent_over_time(wefix_billing_snapshot_up{job="wefix-website",product="wefix",environment="sandbox"}[5m]) | above 0 | 2m |
-| Paid credits delayed | max(wefix_billing_oldest_state_seconds{job="wefix-website",product="wefix",environment="sandbox",state="paid"}) | above 600 | 5m |
-| Fulfilment retries | sum(increase(wefix_billing_operations_total{job="wefix-website",product="wefix",environment="sandbox",operation="fulfilment",outcome="retry"}[15m])) | above 3 | 2m |
-| Webhook errors | sum(increase(wefix_billing_operations_total{job="wefix-website",product="wefix",environment="sandbox",operation="webhook",outcome="error"}[15m])) | above 5 | 2m |
-| Payment review queue | max(wefix_billing_purchases{job="wefix-website",product="wefix",environment="sandbox",state="review"}) | above 0 | 5m |
+The dashboard UID is `wefix-billing` in WeFix Observability. The versioned rule definitions are in billing-rules.json. Six Grafana-managed rules are provisioned in the existing WeFix website group and remain paused until deployment acceptance.
 
-For review, inspect restricted purchase records and Stripe payment evidence; never retry payment or reverse credits automatically. For delayed fulfilment verify worker status, isolated ledger availability and purchase receipt before intervention. Invalid signature traffic may contribute to webhook errors; do not infer failed legitimate payments from that counter. A successful reconciliation check does not imply a paid session. Oldest-state age is based on updated_at, not original payment time. Worker liveness, independent risk-event recovery and age since first payment still require instrumentation. No alert rules are active as part of this PR.
+## Admission checklist
+
+1. Deploy the reviewed website image and updated Alloy configuration.
+2. Verify authenticated private metrics, expected production environment label and exactly the configured payment mode.
+3. Confirm dashboard data and zero backlog or explain existing purchases.
+4. Exercise a sandbox checkout and signed webhook, verify receipt and fulfilment, and confirm the corresponding metrics.
+5. Read back the six rules, confirm routing and enable them only after the preceding checks. At live cutover verify the mode has switched and no stale test series are interpreted as live.
+
+Rules use five-minute recovery holds and initial operational thresholds. Missing metrics has a separate alert; other rules treat no data as OK. The absence rule detects loss of all supported modes, not the loss of one mode during a mixed-mode deployment. The website supports exactly one configured mode per deployment; mode transitions require verification.
+
+| Rule | Threshold | Pending |
+| --- | --- | --- |
+| Billing snapshot unhealthy | below 1 | 2m |
+| Billing metrics absent | no sample for 5m | 2m |
+| Paid credits delayed | oldest paid state above 600 seconds | 5m |
+| Credit fulfilment retries | above 3 per 15m | 2m |
+| Stripe webhook errors | above 5 per 15m | 2m |
+| Payment review queue | above 0 | 5m |
+
+For review, inspect restricted purchase records and Stripe payment evidence; never retry payment or reverse credits automatically. Invalid signature traffic may contribute to webhook errors. A successful reconciliation check does not imply a paid session. Oldest-state age is based on updated_at, not original payment time. Worker liveness and independent risk-event recovery require further instrumentation.
