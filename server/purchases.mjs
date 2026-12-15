@@ -235,8 +235,8 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
       if(current.rowCount!==1)return true;
       const state=await allocate(p);
       if(!["granted","reversed"].includes(state))throw new Error("Unexpected receipt");
-      await pool.query("UPDATE wefix_purchases SET state=$2,updated_at=now(),risk_checked_at=now(),risk_check_after=now()+interval '1 day' WHERE id=$1 AND state='paid' AND attempts=$3",[p.id,state==="granted"?"fulfilled":"review",p.attempts]);
-      observe("fulfilment",state==="granted"?"success":"review");
+      const updated=await pool.query("UPDATE wefix_purchases SET state=$2,updated_at=now(),risk_checked_at=now(),risk_check_after=now()+interval '1 day' WHERE id=$1 AND state='paid' AND attempts=$3",[p.id,state==="granted"?"fulfilled":"review",p.attempts]);
+      if(updated.rowCount===1)observe("fulfilment",state==="granted"?"success":"review");
     }catch{
       observe("fulfilment","retry");
       await pool.query("UPDATE wefix_purchases SET next_attempt_at=now()+interval '5 minutes',updated_at=now() WHERE id=$1 AND state='paid' AND attempts=$2",[p.id,p.attempts]);
