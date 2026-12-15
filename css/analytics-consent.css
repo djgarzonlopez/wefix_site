@@ -1,0 +1,9 @@
+/* Local, accessible consent controls; no external assets. */
+.analytics-consent{position:fixed;z-index:100;bottom:1rem;left:1rem;right:1rem;max-width:30rem;padding:0.75rem;background:#fff;color:#17233c;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 6px 24px #17233c26;font:inherit;max-height:calc(100vh - 2rem);overflow:auto}
+.analytics-consent h2{font-size:1.15rem;margin:0.75rem 0 0.5rem}
+.analytics-consent p{font-size:0.95rem;margin:0.5rem 0}
+.analytics-consent button{font:inherit;font-weight:600;cursor:pointer;background:#fff;color:#17233c;border:1px solid #64748b;border-radius:6px;padding:0.6rem 0.75rem;min-height:44px}
+.analytics-consent button:focus-visible,.analytics-consent a:focus-visible{outline:3px solid #2455cc;outline-offset:3px}
+.analytics-actions{display:flex;flex-wrap:wrap;gap:0.5rem}
+.analytics-actions button{flex:1}
+.analytics-consent [hidden]{display:none}

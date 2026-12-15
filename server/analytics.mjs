@@ -9,3 +9,39 @@ export function analyticsConfig({approved=analyticsPolicyApproved, production=fa
   const valid=containerId(id);
   return Object.freeze({containerId: approved && production && !search && ["/","/index.html"].includes(path) ? valid : ""});
 }
+
+export const consentCookie = "__Host-wefix_analytics_v1";
+export function consentChoice(header="") {
+  const values=String(header).split(";").map(v=>v.trim()).filter(v=>v.startsWith(consentCookie+"="));
+  if(values.length!==1)return "";
+  const choice=values[0].slice(consentCookie.length+1);
+  return ["accepted","rejected"].includes(choice)?choice:"";
+}
+export function analyticsPage(options={},cookieHeader="") {
+  const config=analyticsConfig(options);
+  const choice=config.containerId?consentChoice(cookieHeader):"";
+  return Object.freeze({containerId:config.containerId,choice,load:Boolean(config.containerId&&choice==="accepted")});
+}
+export function analyticsCsp(page) {
+  // Advertising, preview tools, arbitrary origins and unsafe-eval remain blocked.
+  return page.load?{
+    script:" https://www.googletagmanager.com",
+    image:" https://www.googletagmanager.com https://*.google-analytics.com",
+    connect:" https://www.googletagmanager.com https://*.google-analytics.com"
+  }:{script:"",image:"",connect:""};
+}
+export function renderAnalytics(html,page) {
+  if(!page.containerId)return html;
+  const id=containerId(page.containerId);
+  if(!id)return html;
+  const markup='<link rel="stylesheet" href="/css/analytics-consent.css">'+
+    '<aside id="analytics-consent" class="analytics-consent" aria-label="Analytics preferences" data-container="'+id+'" data-load="'+(page.load?"yes":"no")+'">'+
+    '<button type="button" class="analytics-settings" aria-expanded="false" aria-controls="analytics-options">Cookie settings</button>'+
+    '<section id="analytics-options" hidden><h2>Analytics cookies</h2>'+
+    '<p>Optional analytics helps us understand how WeFix is used. We use Google Analytics for this purpose. You can accept or reject analytics and change your choice at any time. Essential website functions remain available.</p>'+
+    '<p><a href="/privacy.html">Privacy policy</a></p>'+
+    '<div class="analytics-actions"><button type="button" data-choice="accepted">Accept analytics</button><button type="button" data-choice="rejected">Reject analytics</button></div>'+
+    '<p role="status" data-consent-status></p></section></aside>'+
+    '<script type="module" src="/js/analytics-consent.js"></script>';
+  return html.replace("</body>",markup+"</body>");
+}
