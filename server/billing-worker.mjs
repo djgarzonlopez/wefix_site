@@ -2,18 +2,19 @@
 export function billingWorker({config,service,intervalMs=15000,batchSize=10,metrics,onError=()=>{}}){
   if(!["test","live"].includes(config?.mode)||typeof service?.reconcilePendingOne!=="function"||typeof service?.retryOne!=="function"||
     !Number.isSafeInteger(intervalMs)||intervalMs<1000||intervalMs>300000||
-    !Number.isSafeInteger(batchSize)||batchSize<1||batchSize>50)throw Error("Invalid sandbox billing worker configuration");
+    !Number.isSafeInteger(batchSize)||batchSize<1||batchSize>50)throw Error("Invalid billing worker configuration");
   let running=false,timer=null,active=null;
   async function cycle(){
-    let healthy=true;
+    // Report each completed pair, not the whole batch: a busy batch can
+    // legitimately take much longer than an individual pair of requests.
     for(let i=0;i<batchSize&&running;i++){
-      let paid=false,pending=false;
+      let healthy=true,paid=false,pending=false;
       try{paid=await service.retryOne();}catch{healthy=false;onError("credit_fulfilment");}
       if(!running)break;
       try{pending=await service.reconcilePendingOne();}catch{healthy=false;onError("payment_reconciliation");}
+      if(running)metrics?.workerCycle(healthy);
       if(!paid&&!pending)break;
     }
-    if(running)metrics?.workerCycle(healthy);
   }
   function tick(){
     if(!running||active)return;
