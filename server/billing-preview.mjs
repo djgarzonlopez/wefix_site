@@ -1,6 +1,7 @@
 // Candidate only: register explicitly after native processing and sandbox admission.
 // Never mount this router in the existing hosting-only release.
 import express from "express";
+import {fileURLToPath} from "node:url";
 import {paymentConfig,stripeClient,verifyEvent} from "./stripe.mjs";
 import {purchases} from "./purchases.mjs";
 import {allocateCredits} from "./credit-allocation.mjs";
@@ -19,6 +20,14 @@ export function billingCandidate(pool,origin,env=process.env,fetchImpl=fetch){
 }
 export function registerBillingPreview(app,{user,sameOrigin,noStore,config,service}){
   if(config.mode!=="test")throw fail(503);
+  const checkoutPage=(_req,res)=>{
+    noStore(res);
+    // Scoped to the payment document; never relax the marketing/help CSP.
+    res.set("Content-Security-Policy","default-src 'self'; script-src 'self' https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://js.stripe.com https://stripe.com; font-src 'self'; connect-src 'self' https://api.stripe.com https://r.stripe.com https://m.stripe.network; frame-src https://js.stripe.com https://hooks.stripe.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'");
+    res.sendFile(fileURLToPath(new URL("./checkout.html",import.meta.url)));
+  };
+  app.get("/billing/checkout",user,checkoutPage);
+  app.get("/billing/return",user,checkoutPage);
   const json=express.json({limit:"4kb",strict:true});
   const route=fn=>async(req,res)=>{
     noStore(res);
