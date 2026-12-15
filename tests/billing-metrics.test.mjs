@@ -9,14 +9,16 @@ test("billing metrics use only fixed labels and omit unknown input",()=>{
   metrics.observe("fulfilment","retry");metrics.observe("customer@example.invalid","error");
   assert.match(metrics.exposition("test"),/operation="fulfilment",outcome="retry",payment_mode="test"} 1/);
   assert.doesNotMatch(metrics.exposition("test"),/customer@example/);
-  assert.equal(metrics.exposition("test").split("\n").filter(x=>x.startsWith("wefix_")).length,25);
+  assert.equal(metrics.exposition("test").split("\n").filter(x=>x.startsWith("wefix_")).length,30);
 });
 test("snapshot is scoped and failure never reports empty queues",async()=>{
-  const pool={query:async(sql,args)=>{assert.deepEqual(args,["acct_example","test"]);return {rows:[{state:"paid",count:2,oldest_seconds:301}]};}};
+  const pool={query:async(sql,args)=>{assert.deepEqual(args,["acct_example","test"]);return {rows:[{state:"paid",count:2,oldest_seconds:301},{state:"fulfilled",count:5,oldest_seconds:86401,risk_due:1,risk_overdue_seconds:7200}]};}};
   const out=await billingSnapshot(pool,config);
   assert.match(out,/wefix_billing_purchases{state="paid",payment_mode="test"} 2/);
   assert.match(out,/wefix_billing_oldest_state_seconds{state="paid",payment_mode="test"} 301/);
   assert.match(out,/wefix_billing_purchases{state="review",payment_mode="test"} 0/);
+  assert.match(out,/wefix_billing_risk_due\{payment_mode="test"\} 1/);
+  assert.match(out,/wefix_billing_risk_overdue_seconds\{payment_mode="test"\} 7200/);
   await assert.rejects(billingSnapshot(pool,{...config,mode:"invalid"}));
   const failed=await billingExposition({query:async()=>{throw Error("database");}},config,new BillingMetrics());
   assert.match(failed,/wefix_billing_snapshot_up\{payment_mode="test"\} 0/);

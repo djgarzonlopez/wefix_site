@@ -79,7 +79,7 @@ test("fulfilment records a retry on lost allocation response and succeeds on nex
     if(sql.includes("SET state=$2")){fulfilled=args[1]==="fulfilled";return {rowCount:1};}
     throw Error("Unexpected query");
   }};
-  const service=purchases(pool,{account:async()=>{},paymentIntent:async()=>riskIntent()},config,async()=>{if(attempts===1)throw Error("lost");return "granted";},null,"https://wefix.pics");
+  const service=purchases(pool,{...noRiskLists,account:async()=>{},paymentIntent:async()=>riskIntent()},config,async()=>{if(attempts===1)throw Error("lost");return "granted";},null,"https://wefix.pics");
   assert.equal(await service.retryOne(),true);assert.equal(retried,true);assert.equal(fulfilled,false);
   assert.equal(await service.retryOne(),true);assert.equal(fulfilled,true);
 });
@@ -175,6 +175,8 @@ test("receipt ownership and provider evidence are checked before exposing a host
   await assert.rejects(svc.receipt(id,user),{status:404});
 });
 
+const emptyRiskList=async()=>({object:"list",data:[],has_more:false});
+const noRiskLists={refundsForCharge:emptyRiskList,disputesForCharge:emptyRiskList};
 function riskIntent(delta={}){
   return {id:"pi_example",status:"succeeded",livemode:false,metadata:{wefix_purchase_id:id},amount_received:p.amount,currency:p.currency,
     latest_charge:{id:"ch_example",payment_intent:"pi_example",paid:true,status:"succeeded",amount:p.amount,currency:p.currency,livemode:false,amount_refunded:0,disputed:false,...delta}};
@@ -186,7 +188,7 @@ test("refund and dispute notifications hold the purchase without reversing credi
     ["charge.dispute.closed",{id:"dp_example",payment_intent:"pi_example",charge:"ch_example"},{disputed:false}]]){
     const calls=[];
     const pool={query:async(sql,args)=>{calls.push({sql,args});return sql.startsWith("SELECT *")?{rows:[{...p,state:"fulfilled",payment_intent:"pi_example"}]}:{rowCount:1};}};
-    const svc=purchases(pool,{account:async()=>{},paymentIntent:async()=>riskIntent(delta)},config,async()=>assert.fail("no allocation"),null,"https://wefix.pics");
+    const svc=purchases(pool,{...noRiskLists,account:async()=>{},paymentIntent:async()=>riskIntent(delta)},config,async()=>assert.fail("no allocation"),null,"https://wefix.pics");
     const event={id:"evt_example",type,livemode:false,data:{object}};
     assert.equal(await svc.webhook(event),true);
     assert.match(calls[1].sql,/ON CONFLICT DO NOTHING/);
@@ -205,7 +207,7 @@ test("credit fulfilment checks provider risk and current lease before dispatch",
       if(sql.startsWith("SELECT 1"))return {rowCount:current?1:0};
       return {rowCount:1};
     }};
-    const svc=purchases(pool,{account:async()=>{},paymentIntent:async()=>riskIntent(delta)},config,async()=>{allocated++;return "granted";},null,"https://wefix.pics");
+    const svc=purchases(pool,{...noRiskLists,account:async()=>{},paymentIntent:async()=>riskIntent(delta)},config,async()=>{allocated++;return "granted";},null,"https://wefix.pics");
     assert.equal(await svc.retryOne(),true);assert.equal(allocated,grants);
     if(delta.amount_refunded||delta.disputed)assert.ok(calls.some(c=>c.sql.includes("state='review'")));
   }

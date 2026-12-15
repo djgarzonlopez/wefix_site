@@ -49,6 +49,24 @@ export async function migratePurchases(pool){
       attempts integer NOT NULL CHECK (attempts BETWEEN 1 AND 10),
       PRIMARY KEY(user_id,stripe_account,stripe_mode)
     );
+    ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS risk_checked_at timestamptz;
+    ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS risk_check_after timestamptz NOT NULL DEFAULT now();
+    ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS risk_attempts integer NOT NULL DEFAULT 0;
+    CREATE TABLE IF NOT EXISTS wefix_payment_risk_observations (
+      purchase_id uuid NOT NULL REFERENCES wefix_purchases(id),
+      source text NOT NULL CHECK (source IN ('fulfilment','scheduled')),
+      lease_attempt integer NOT NULL CHECK (lease_attempt>0),
+      refund_minor integer NOT NULL CHECK (refund_minor>=0),
+      refund_seen boolean NOT NULL,
+      dispute_seen boolean NOT NULL,
+      refund_id text,
+      dispute_id text,
+      checked_at timestamptz NOT NULL DEFAULT now(),
+      CHECK (refund_seen OR dispute_seen),
+      PRIMARY KEY(purchase_id,source,lease_attempt)
+    );
+    CREATE INDEX IF NOT EXISTS wefix_purchases_risk_due_idx ON wefix_purchases(stripe_account,stripe_mode,risk_check_after,id)
+      WHERE state='fulfilled' AND payment_intent IS NOT NULL;
     CREATE TABLE IF NOT EXISTS wefix_payment_risk_events (
       stripe_account text NOT NULL,
       stripe_mode text NOT NULL CHECK (stripe_mode IN ('test','live')),

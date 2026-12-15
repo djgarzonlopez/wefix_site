@@ -1,6 +1,7 @@
 // Account- and mode-scoped commerce service.
 import {randomUUID} from "node:crypto";
 import {paidSession} from "./stripe.mjs";
+import {inspectPaymentRisk,holdPaymentRisk,riskReconciler} from "./payment-risk.mjs";
 const error=(status)=>Object.assign(new Error("Purchase could not be completed"),{status});
 export function purchases(pool,stripe,config,allocate,provision,origin,observe=()=>{}){
   const scope=[config.account,config.mode];
@@ -225,30 +226,22 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
       // Re-read the provider's current charge before dispatching an allocation.
       // A refund/dispute can still race the remote call: do not claim atomic
       // exclusion across Stripe and mAIstudio; retain review for reconciliation.
-      await stripe.account();
-      const intent=await stripe.paymentIntent(p.payment_intent),charge=intent?.latest_charge;
-      if(intent?.id!==p.payment_intent||intent.status!=="succeeded"||intent.livemode!==(config.mode==="live")||
-        intent.metadata?.wefix_purchase_id!==p.id||intent.amount_received!==p.amount||intent.currency!==p.currency||
-        !charge||charge.payment_intent!==p.payment_intent||charge.paid!==true||charge.status!=="succeeded"||
-        charge.amount!==p.amount||charge.currency!==p.currency||charge.livemode!==(config.mode==="live")||
-        !Number.isSafeInteger(charge.amount_refunded)||charge.amount_refunded<0||charge.amount_refunded>p.amount||
-        typeof charge.disputed!=="boolean")throw error(409);
-      if(charge.amount_refunded>0||charge.disputed){
-        observe("fulfilment","review");
-        await pool.query("UPDATE wefix_purchases SET state='review',updated_at=now() WHERE id=$1 AND state='paid' AND attempts=$2",[p.id,p.attempts]);
+      const evidence=await inspectPaymentRisk(stripe,config,p);
+      if(evidence.refundSeen||evidence.disputeSeen){
+        if(await holdPaymentRisk(pool,p,config,evidence,"fulfilment"))observe("fulfilment","review");
         return true;
       }
       const current=await pool.query("SELECT 1 FROM wefix_purchases WHERE id=$1 AND state='paid' AND attempts=$2",[p.id,p.attempts]);
       if(current.rowCount!==1)return true;
       const state=await allocate(p);
       if(!["granted","reversed"].includes(state))throw new Error("Unexpected receipt");
-      await pool.query("UPDATE wefix_purchases SET state=$2,updated_at=now() WHERE id=$1 AND state='paid' AND attempts=$3",[p.id,state==="granted"?"fulfilled":"review",p.attempts]);
-      observe("fulfilment",state==="granted"?"success":"review");
+      const updated=await pool.query("UPDATE wefix_purchases SET state=$2,updated_at=now(),risk_checked_at=now(),risk_check_after=now()+interval '1 day' WHERE id=$1 AND state='paid' AND attempts=$3",[p.id,state==="granted"?"fulfilled":"review",p.attempts]);
+      if(updated.rowCount===1)observe("fulfilment",state==="granted"?"success":"review");
     }catch{
       observe("fulfilment","retry");
       await pool.query("UPDATE wefix_purchases SET next_attempt_at=now()+interval '5 minutes',updated_at=now() WHERE id=$1 AND state='paid' AND attempts=$2",[p.id,p.attempts]);
     }
     return true;
   }
-  return {start,owned,status,returnStatus,outstanding,recover,history,receipt,reconcile,webhook,reconcilePendingOne,retryOne,newPurchaseId:randomUUID};
+  return {start,owned,status,returnStatus,outstanding,recover,history,receipt,reconcile,webhook,reconcilePendingOne,retryOne,reconcileRiskOne:riskReconciler(pool,stripe,config,observe),newPurchaseId:randomUUID};
 }

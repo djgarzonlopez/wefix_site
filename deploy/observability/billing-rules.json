@@ -92,6 +92,28 @@
       "severity": "warning",
       "panel": 10,
       "description": "Repeated queue iteration failures after startup grace. Inspect sanitized billing worker errors. Provider retries have separate alerts."
+    },
+    {
+      "uid": "wefix-billing-risk-overdue",
+      "title": "WeFix payment risk recheck overdue",
+      "expr": "max by (payment_mode) (wefix_billing_risk_overdue_seconds{job=\"wefix-website\",product=\"wefix\",environment=\"production\",payment_mode=~\"test|live\"})",
+      "op": "gt",
+      "threshold": 3600,
+      "pending": "5m",
+      "severity": "warning",
+      "panel": 12,
+      "description": "At least one fulfilled purchase is more than one hour past its daily provider risk-check deadline. Check worker capacity, Stripe read access and retry counters."
+    },
+    {
+      "uid": "wefix-billing-risk-retries",
+      "title": "WeFix payment risk reconciliation retries",
+      "expr": "sum by (payment_mode) (increase(wefix_billing_operations_total{job=\"wefix-website\",product=\"wefix\",environment=\"production\",payment_mode=~\"test|live\",operation=\"risk_reconciliation\",outcome=\"retry\"}[15m]))",
+      "op": "gt",
+      "threshold": 3,
+      "pending": "2m",
+      "severity": "warning",
+      "panel": 13,
+      "description": "Repeated provider risk-check failures. Investigate Stripe permissions and connectivity. A failed check is not evidence that a payment is safe."
     }
   ]
 }

@@ -28,7 +28,7 @@ test("PostgreSQL purchase lifecycle, concurrent checkout and exactly-once sandbo
     const user={id:"customer",subject:"verified-subject",email:"fixture@example.invalid"};
     const other={id:"other",subject:"other-subject",email:"other@example.invalid"};
     const sessions=new Map(),customers=new Map();
-    let creates=0,allocations=0;
+    let creates=0,allocations=0,riskUnavailable=false,disputeEvidence=null;
     const stripe={
       account:async()=>{},price:async()=>{},
       createCustomer:async row=>{
@@ -44,6 +44,8 @@ test("PostgreSQL purchase lifecycle, concurrent checkout and exactly-once sandbo
       },
       session:async id=>structuredClone(sessions.get(id)),
       items:async()=>({has_more:false,data:[{quantity:1,price:{id:"price_CiFixture"},amount_total:100}]}),
+      refundsForCharge:async()=>{if(riskUnavailable)throw Error("provider unavailable");return {object:"list",data:[],has_more:false};},
+      disputesForCharge:async()=>({object:"list",data:disputeEvidence?[disputeEvidence]:[],has_more:false}),
       paymentIntent:async id=>{
         const s=[...sessions.values()].find(x=>x.payment_intent===id);
         return {id,status:"succeeded",livemode:false,customer:s.customer,metadata:s.metadata,amount_received:100,currency:"eur",latest_charge:{id:"ch_fixture",payment_intent:id,paid:true,status:"succeeded",amount:100,currency:"eur",livemode:false,amount_refunded:0,disputed:false}};
@@ -103,6 +105,32 @@ test("PostgreSQL purchase lifecycle, concurrent checkout and exactly-once sandbo
     assert.equal(await count("wefix_sandbox_credit_receipts"),1);
     assert.equal((await pool.query("SELECT credits FROM wefix_sandbox_credit_receipts")).rows[0].credits,10);
     await svc.webhook(event);
+    assert.equal(await svc.retryOne(),false);
+    assert.equal(await svc.reconcileRiskOne(),false);
+    // Simulate a delayed independent risk check with no webhook delivery.
+    await pool.query("UPDATE wefix_purchases SET risk_checked_at=now()-interval '26 hours',risk_check_after=now() WHERE id=$1",[q.id]);
+    const prior=(await pool.query("SELECT risk_checked_at FROM wefix_purchases WHERE id=$1",[q.id])).rows[0].risk_checked_at;
+    riskUnavailable=true;
+    const failedRisk=await Promise.all(Array.from({length:5},()=>svc.reconcileRiskOne()));
+    assert.equal(failedRisk.filter(Boolean).length,1);
+    assert.equal((await svc.status(q.id,user)).state,"fulfilled");
+    assert.equal((await pool.query("SELECT risk_checked_at FROM wefix_purchases WHERE id=$1",[q.id])).rows[0].risk_checked_at.getTime(),prior.getTime());
+    const riskSnapshot=await billingSnapshot(pool,config);
+    assert.match(riskSnapshot,/wefix_billing_risk_due\{payment_mode="test"\} 1/);
+    assert.ok(Number(riskSnapshot.match(/wefix_billing_risk_overdue_seconds\{payment_mode="test"\} ([\d.]+)/)[1])>=7199);
+    assert.equal(await count("wefix_payment_risk_observations"),0);
+    riskUnavailable=false;
+    disputeEvidence={id:"du_fixture",charge:"ch_fixture",payment_intent:"pi_fixture",livemode:false,status:"won"};
+    await pool.query("UPDATE wefix_purchases SET risk_check_after=now() WHERE id=$1",[q.id]);
+    const scanned=await Promise.all(Array.from({length:5},()=>svc.reconcileRiskOne()));
+    assert.equal(scanned.filter(Boolean).length,1);
+    assert.equal((await svc.status(q.id,user)).state,"review");
+    const observations=(await pool.query("SELECT source,dispute_seen,dispute_id FROM wefix_payment_risk_observations WHERE purchase_id=$1",[q.id])).rows;
+    assert.deepEqual(observations,[{source:"scheduled",dispute_seen:true,dispute_id:"du_fixture"}]);
+    assert.equal(await count("wefix_sandbox_credit_receipts"),1);
+    assert.equal(await svc.reconcileRiskOne(),false);
+    await svc.webhook(event);
+    assert.equal((await svc.status(q.id,user)).state,"review");
     assert.equal(await svc.retryOne(),false);
     const next=await svc.start(user,"small",randomUUID());
     Object.assign(sessions.get(next.sessionId),{status:"expired",payment_status:"unpaid"});
