@@ -1,0 +1,74 @@
+// Unmounted commerce foundation. Do not call from public hosting routes.
+import {randomUUID} from "node:crypto";
+import {paidSession} from "./stripe.mjs";
+const error=(status)=>Object.assign(new Error("Purchase could not be completed"),{status});
+export function purchases(pool,stripe,config,allocate,provision,origin){
+  const scope=[config.account,config.mode];
+  const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+  async function owned(id,user){
+    if(typeof id!=="string"||!uuid.test(id))throw error(404);
+    const p=(await pool.query("SELECT * FROM wefix_purchases WHERE id=$1 AND user_id=$2 AND subject=$3 AND stripe_account=$4 AND stripe_mode=$5",
+      [id,user.id,user.subject,...scope])).rows[0];
+    if(!p)throw error(404);
+    return p;
+  }
+  async function start(user,packageId,id){
+    if(typeof id!=="string"||!uuid.test(id))throw error(400);
+    const pkg=config.packages.find(p=>p.id===packageId);if(!pkg)throw error(400);
+    await stripe.account();await stripe.price(pkg);
+    await provision(user);
+    await pool.query("INSERT INTO wefix_purchases(id,user_id,subject,email,package_id,price_id,credits,amount,currency,stripe_account,stripe_mode) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(id) DO NOTHING",
+      [id,user.id,user.subject,user.email,pkg.id,pkg.price,pkg.credits,pkg.amount,pkg.currency,...scope]);
+    const p=await owned(id,user);
+    if(p.package_id!==pkg.id||p.price_id!==pkg.price||p.amount!==pkg.amount||p.currency!==pkg.currency||p.credits!==pkg.credits||p.state!=="pending")throw error(409);
+    // Never reissue a lost create request beyond Stripe's idempotency window.
+    if(!p.session_id&&Date.now()-new Date(p.created_at).getTime()>23*3600000)throw error(409);
+    const s=p.session_id?await stripe.session(p.session_id):await stripe.create(p,origin);
+    if(!/^cs_(test|live)_[A-Za-z0-9]+$/.test(s.id||"")||!s.id.startsWith("cs_"+config.mode+"_")||
+      s.client_reference_id!==p.id||s.metadata?.wefix_purchase_id!==p.id||s.mode!=="payment"||
+      s.livemode!==(config.mode==="live")||s.amount_total!==p.amount||s.currency!==p.currency||
+      s.status!=="open"||typeof s.client_secret!=="string")throw error(409);
+    const updated=await pool.query("UPDATE wefix_purchases SET session_id=$2,updated_at=now() WHERE id=$1 AND state='pending' AND (session_id IS NULL OR session_id=$2)",[p.id,s.id]);
+    if(updated.rowCount!==1)throw error(409);
+    return {id:p.id,clientSecret:s.client_secret,publishableKey:config.publishable,amount:p.amount,currency:p.currency,credits:p.credits};
+  }
+  async function reconcile(sessionId){
+    if(typeof sessionId!=="string"||!/^cs_(test|live)_[A-Za-z0-9]+$/.test(sessionId))throw error(400);
+    await stripe.account();
+    const s=await stripe.session(sessionId);
+    const id=s.metadata?.wefix_purchase_id;
+    if(typeof id!=="string"||!uuid.test(id))return false;
+    const p=(await pool.query("SELECT * FROM wefix_purchases WHERE id=$1 AND stripe_account=$2 AND stripe_mode=$3",[id,...scope])).rows[0];
+    if(!p)return false;
+    if(p.session_id&&p.session_id!==sessionId)throw error(409);
+    if(s.status!=="complete"||s.payment_status!=="paid")return false;
+    const items=await stripe.items(sessionId);
+    if(!paidSession({...p,session_id:sessionId},s,items,config.mode))throw error(409);
+    const r=await pool.query("UPDATE wefix_purchases SET session_id=$2,payment_intent=$3,state='paid',updated_at=now(),next_attempt_at=now() WHERE id=$1 AND state='pending' AND (session_id IS NULL OR session_id=$2)",[p.id,sessionId,s.payment_intent]);
+    return r.rowCount===1||["paid","fulfilled","review"].includes(p.state);
+  }
+  async function webhook(event){
+    if(event.livemode!==(config.mode==="live")||(event.account&&event.account!==config.account))throw error(400);
+    if(!["checkout.session.completed","checkout.session.async_payment_succeeded"].includes(event.type))return false;
+    return reconcile(event.data.object.id);
+  }
+  async function retryOne(){
+    // Durable lease; a crash or expired lease can cause another delivery, but
+    // mAIstudio's purchase UUID makes the grant exactly-once.
+    const p=(await pool.query(`WITH candidate AS (
+      SELECT id FROM wefix_purchases WHERE state='paid' AND stripe_account=$1 AND stripe_mode=$2 AND next_attempt_at<=now()
+      ORDER BY next_attempt_at FOR UPDATE SKIP LOCKED LIMIT 1
+    ) UPDATE wefix_purchases p SET next_attempt_at=now()+interval '2 minutes',attempts=attempts+1
+      FROM candidate WHERE p.id=candidate.id RETURNING p.*`,scope)).rows[0];
+    if(!p)return false;
+    try{
+      const state=await allocate(p);
+      if(!["granted","reversed"].includes(state))throw new Error("Unexpected receipt");
+      await pool.query("UPDATE wefix_purchases SET state=$2,updated_at=now() WHERE id=$1 AND state='paid'",[p.id,state==="granted"?"fulfilled":"review"]);
+    }catch{
+      await pool.query("UPDATE wefix_purchases SET next_attempt_at=now()+interval '5 minutes',updated_at=now() WHERE id=$1 AND state='paid' AND attempts=$2",[p.id,p.attempts]);
+    }
+    return true;
+  }
+  return {start,owned,reconcile,webhook,retryOne,newPurchaseId:randomUUID};
+}

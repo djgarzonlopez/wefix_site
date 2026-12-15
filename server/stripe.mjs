@@ -1,0 +1,79 @@
+// WeFix one-time Checkout Elements, following RT's pinned Dahlia contract.
+import {createHmac,timingSafeEqual} from "node:crypto";
+export const API_VERSION="2026-06-24.dahlia";
+export const STRIPE_JS="https://js.stripe.com/dahlia/stripe.js";
+const fail=()=>Object.assign(new Error("Payment service unavailable"),{status:503});
+export function paymentConfig(env=process.env){
+  const mode=env.STRIPE_MODE;
+  if(!["test","live"].includes(mode)||!new RegExp("^(sk|rk)_"+mode+"_[A-Za-z0-9]+$").test(env.STRIPE_SECRET_KEY||"")||
+     !new RegExp("^pk_"+mode+"_[A-Za-z0-9]+$").test(env.STRIPE_PUBLISHABLE_KEY||"")||
+     !/^whsec_[A-Za-z0-9]+$/.test(env.STRIPE_WEBHOOK_SECRET||"")||!/^acct_[A-Za-z0-9]+$/.test(env.STRIPE_ACCOUNT_ID||""))
+    throw fail();
+  let packages;
+  try{packages=JSON.parse(env.WEFIX_CREDIT_PACKAGES||"[]");}catch{throw fail();}
+  if(!Array.isArray(packages)||packages.length<1||packages.length>20)throw fail();
+  const ids=new Set(),prices=new Set();
+  for(const p of packages){
+    if(!p||Object.keys(p).sort().join(",")!=="amount,credits,currency,id,price"||
+      !/^[a-z][a-z0-9_-]{0,39}$/.test(p.id)||!/^price_[A-Za-z0-9]+$/.test(p.price)||
+      !Number.isSafeInteger(p.credits)||p.credits<1||p.credits>100000||
+      !Number.isSafeInteger(p.amount)||p.amount<1||p.amount>99999999||! /^[a-z]{3}$/.test(p.currency)||
+      ids.has(p.id)||prices.has(p.price))throw fail();
+    ids.add(p.id);prices.add(p.price);
+  }
+  return {mode,secret:env.STRIPE_SECRET_KEY,publishable:env.STRIPE_PUBLISHABLE_KEY,
+    webhook:env.STRIPE_WEBHOOK_SECRET,account:env.STRIPE_ACCOUNT_ID,packages};
+}
+export function stripeClient(config,fetchImpl=fetch){
+  async function request(path,{method="GET",params={},key}={}){
+    const body=new URLSearchParams(Object.entries(params).map(([k,v])=>[k,String(v)]));
+    let response;
+    try{response=await fetchImpl("https://api.stripe.com/v1"+path+(method==="GET"&&body.size?"?"+body:""),{
+      method,redirect:"error",signal:AbortSignal.timeout(15000),headers:{
+        authorization:"Bearer "+config.secret,"Stripe-Version":API_VERSION,
+        ...(method==="POST"?{"content-type":"application/x-www-form-urlencoded"}:{}),
+        ...(key?{"Idempotency-Key":key}:{})},...(method==="POST"?{body}:{})});
+      if(!response.ok)throw fail();
+      return await response.json();
+    }catch{throw fail();}
+  }
+  async function account(){const a=await request("/account");if(a.id!==config.account)throw fail();}
+  async function price(p){
+    const v=await request("/prices/"+encodeURIComponent(p.price));
+    if(v.id!==p.price||v.active!==true||v.type!=="one_time"||v.unit_amount!==p.amount||
+      v.currency!==p.currency||v.livemode!==(config.mode==="live")||v.billing_scheme!=="per_unit")throw fail();
+    return v;
+  }
+  return {account,price,
+    create:async(p,origin)=>request("/checkout/sessions",{method:"POST",key:"wefix-purchase-"+p.id,params:{
+      mode:"payment",ui_mode:"elements","payment_method_types[0]":"card",
+      "line_items[0][price]":p.price_id,"line_items[0][quantity]":1,
+      customer_email:p.email,client_reference_id:p.id,"metadata[wefix_purchase_id]":p.id,
+      "payment_intent_data[metadata][wefix_purchase_id]":p.id,
+      return_url:origin+"/billing/return?session_id={CHECKOUT_SESSION_ID}"}}),
+    session:id=>request("/checkout/sessions/"+encodeURIComponent(id)),
+    items:id=>request("/checkout/sessions/"+encodeURIComponent(id)+"/line_items",{params:{limit:2}})
+  };
+}
+export function verifyEvent(raw,header,secret,now=Math.floor(Date.now()/1000)){
+  const invalid=()=>Object.assign(new Error("Invalid webhook"),{status:400});
+  if(!Buffer.isBuffer(raw)||raw.length>262144||typeof header!=="string"||header.length>4096)throw invalid();
+  const parts=header.split(",").map(x=>x.trim());
+  const stamps=parts.filter(x=>x.startsWith("t="));
+  if(stamps.length!==1||!/^t=[0-9]{10}$/.test(stamps[0]))throw invalid();
+  const timestamp=stamps[0].slice(2);
+  if(Math.abs(now-Number(timestamp))>300)throw invalid();
+  const digest=createHmac("sha256",secret).update(timestamp+".").update(raw).digest();
+  if(!parts.some(x=>/^v1=[a-f0-9]{64}$/.test(x)&&timingSafeEqual(digest,Buffer.from(x.slice(3),"hex"))))throw invalid();
+  let event;try{event=JSON.parse(raw.toString("utf8"));}catch{throw invalid();}
+  if(!event||!/^evt_[A-Za-z0-9]+$/.test(event.id)||typeof event.type!=="string"||
+    typeof event.livemode!=="boolean"||!event.data?.object)throw invalid();
+  return event;
+}
+export function paidSession(p,s,items,mode){
+  return s?.id===p.session_id&&s.mode==="payment"&&s.status==="complete"&&s.payment_status==="paid"&&
+    s.livemode===(mode==="live")&&s.client_reference_id===p.id&&s.metadata?.wefix_purchase_id===p.id&&
+    s.amount_total===p.amount&&s.currency===p.currency&&/^pi_[A-Za-z0-9]+$/.test(s.payment_intent||"")&&
+    items?.has_more===false&&items.data?.length===1&&items.data[0].quantity===1&&
+    items.data[0].price?.id===p.price_id&&items.data[0].amount_total===p.amount;
+}
