@@ -1,0 +1,181 @@
+name: Deploy Production
+
+# Tag creation alone never deploys. Select the reviewed tag in Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wefix-deploy-production
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare immutable website image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      packages: write
+    outputs:
+      tag: ${{ steps.release.outputs.release_tag }}
+      sha: ${{ steps.release.outputs.release_sha }}
+      image: ${{ steps.image.outputs.immutable-image }}
+      pr: ${{ steps.release.outputs.pr_number }}
+      ci: ${{ steps.release.outputs.ci_run_id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: release
+        uses: shtu84/rogueterrapin-ci-workflows/actions/resolve-reviewed-release@a5d22e1c45bc7850460ea91e4eb9d495a1e6e565
+        with:
+          github-token: ${{ github.token }}
+          release-tag: ${{ github.ref_name }}
+          required-gate-name: CI
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ steps.release.outputs.release_sha }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435
+      - uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: existing
+        name: Check immutable SHA selector (fail closed on registry errors)
+        env:
+          SHA: ${{ steps.release.outputs.release_sha }}
+        run: |
+          set -Eeuo pipefail
+          ref="ghcr.io/maistudio-ltd/wefix_site:$SHA"
+          if docker manifest inspect "$ref" >/dev/null 2>"$RUNNER_TEMP/wefix-manifest.err"; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif grep -Eiq '(^|: )(manifest unknown|no such manifest|name unknown)(:|$)' "$RUNNER_TEMP/wefix-manifest.err"; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Unable to prove the image selector is absent; refusing to overwrite or build."
+            exit 1
+          fi
+      - name: Build and publish immutable website image
+        if: steps.existing.outputs.exists == 'false'
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/maistudio-ltd/wefix_site:${{ steps.release.outputs.release_sha }}
+          build-args: |
+            RELEASE_TAG=${{ steps.release.outputs.release_tag }}
+            RELEASE_SHA=${{ steps.release.outputs.release_sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/mAIstudio-ltd/wefix_site
+            org.opencontainers.image.revision=${{ steps.release.outputs.release_sha }}
+            org.opencontainers.image.version=${{ steps.release.outputs.release_tag }}
+          provenance: true
+          sbom: true
+      - id: image
+        uses: shtu84/rogueterrapin-ci-workflows/actions/verify-immutable-image@573f7f411fd64262e0fe952b7ed3a00d93364b1d
+        with:
+          image-tag: ghcr.io/maistudio-ltd/wefix_site:${{ steps.release.outputs.release_sha }}
+          expected-repository: ghcr.io/maistudio-ltd/wefix_site
+          expected-revision: ${{ steps.release.outputs.release_sha }}
+          expected-version: ${{ steps.release.outputs.release_tag }}
+
+  deploy:
+    name: Deploy reviewed website release
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment:
+      name: production
+      url: https://wefix.pics
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - id: ssh
+        uses: shtu84/rogueterrapin-ci-workflows/actions/configure-pinned-ssh@ded44d5a8592653a42f2118a9a71028b250f9f13
+        with:
+          host: ${{ vars.DEPLOY_HOST }}
+          user: ${{ vars.DEPLOY_USER }}
+          port: ${{ vars.DEPLOY_PORT }}
+          private-key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          known-hosts: ${{ vars.DEPLOY_SSH_KNOWN_HOSTS }}
+          expected-user: wefix-deploy
+      - name: Stream protected configuration and deploy exact digest
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+          WEFIX_IMAGE: ${{ needs.prepare.outputs.image }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
+          IDENTITY_FILE: ${{ steps.ssh.outputs.identity-file }}
+          KNOWN_HOSTS_FILE: ${{ steps.ssh.outputs.known-hosts-file }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          BETTER_AUTH_URL: ${{ vars.BETTER_AUTH_URL }}
+          BETTER_AUTH_TRUSTED_ORIGINS: ${{ vars.BETTER_AUTH_TRUSTED_ORIGINS }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          CHATWOOT_BASE_URL: ${{ vars.CHATWOOT_BASE_URL }}
+          CHATWOOT_HELP_CENTRE_PORTAL_SLUG: ${{ vars.CHATWOOT_HELP_CENTRE_PORTAL_SLUG }}
+          CHATWOOT_ACCOUNT_ID: ${{ vars.CHATWOOT_ACCOUNT_ID }}
+          CHATWOOT_INBOX_ID: ${{ vars.CHATWOOT_INBOX_ID }}
+          CHATWOOT_API_ACCESS_TOKEN: ${{ secrets.CHATWOOT_API_ACCESS_TOKEN }}
+          MAI_SUPPORT_CREDENTIAL_ADMISSION: ${{ secrets.MAI_SUPPORT_CREDENTIAL_ADMISSION }}
+          MAI_WEFIX_CONTROL_URL: ${{ vars.MAI_WEFIX_CONTROL_URL }}
+          MAI_WEFIX_SERVICE_SECRET: ${{ secrets.MAI_WEFIX_SERVICE_SECRET }}
+          MAI_METRICS_TOKEN: ${{ secrets.MAI_METRICS_TOKEN }}
+          MAI_LOGS_TOKEN: ${{ secrets.MAI_LOGS_TOKEN }}
+          MAI_OBSERVABILITY_HOST: ${{ vars.MAI_OBSERVABILITY_HOST }}
+          MAI_OBSERVABILITY_ENVIRONMENT: ${{ vars.MAI_OBSERVABILITY_ENVIRONMENT }}
+          MAI_REMOTE_WRITE_URL: ${{ vars.MAI_REMOTE_WRITE_URL }}
+          MAI_GRAFANA_METRICS_USER: ${{ vars.MAI_GRAFANA_METRICS_USER }}
+          MAI_GRAFANA_METRICS_TOKEN: ${{ secrets.MAI_GRAFANA_METRICS_TOKEN }}
+          MAI_LOGS_HOST: ${{ vars.MAI_LOGS_HOST }}
+          MAI_LOGS_ENVIRONMENT: ${{ vars.MAI_LOGS_ENVIRONMENT }}
+          MAI_LOKI_URL: ${{ vars.MAI_LOKI_URL }}
+          MAI_GRAFANA_LOGS_USER: ${{ vars.MAI_GRAFANA_LOGS_USER }}
+          MAI_GRAFANA_LOGS_TOKEN: ${{ secrets.MAI_GRAFANA_LOGS_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test -n "$DEPLOY_PORT"
+          [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          test "$DEPLOY_USER" = wefix-deploy
+          # Never print, upload, or put the secret payload into an argv string.
+          # The host command is fixed; its root helper is enrolled separately.
+          python3 -I deploy/website/release.py --emit |
+            ssh -T -o BatchMode=yes -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS_FILE" \
+              -o ClearAllForwardings=yes -o ConnectTimeout=15 \
+              -i "$IDENTITY_FILE" -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
+              'sudo -n /usr/local/sbin/wefix-deploy'
+      - name: Record private deployment evidence
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          IMAGE: ${{ needs.prepare.outputs.image }}
+          PR: ${{ needs.prepare.outputs.pr }}
+          CI: ${{ needs.prepare.outputs.ci }}
+        run: |
+          {
+            echo '## WeFix private website deployment'
+            printf 'Release: %s\n\nSource: %s\n\nImage: %s\n\nReviewed PR: #%s\n\nCI run: %s\n' "$TAG" "$SHA" "$IMAGE" "$PR" "$CI"
+            echo 'Internal website readiness verified. Public DNS/edge, provider activation and collector admission remain separate.'
+          } >> "$GITHUB_STEP_SUMMARY"

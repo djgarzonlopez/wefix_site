@@ -2,7 +2,7 @@
 wefix.pics {
   encode zstd gzip
   header Strict-Transport-Security "max-age=31536000"
-  @private path /metrics /metrics/* /readyz /internal/*
+  @private path /metrics /metrics/* /readyz /healthz /health/* /internal/*
   respond @private 404
   request_body {
     max_size 36MB
