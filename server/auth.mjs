@@ -28,7 +28,7 @@ export const auth = betterAuth({
     database: {generateId: () => randomUUID()}},
   telemetry: {enabled: false},
   logger: {disabled: true},
-  onAPIError: {errorURL: "/sign-in?error=1"},
+  onAPIError: {errorURL: "/sign-in?next=tickets&error=1"},
 });
 export async function identity(req) {
   const session = await auth.api.getSession({headers: fromNodeHeaders(req.headers), query: {disableCookieCache:true}});

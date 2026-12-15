@@ -5,9 +5,9 @@ document.addEventListener("click",async event=>{
   button.disabled=true;
   const signout=button.hasAttribute("data-signout");
   try{
-    const response=await fetch(signout?"/api/auth/sign-out":"/api/auth/sign-in/social",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify(signout?{}:{provider:"google",callbackURL:button.dataset.next==="/help/conversations"?"/help/conversations":"/app",errorCallbackURL:"/sign-in?error=1"})});
+    const response=await fetch(signout?"/api/auth/sign-out":"/api/auth/sign-in/social",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify(signout?{}:{provider:"google",callbackURL:"/help/conversations",errorCallbackURL:"/sign-in?next=tickets&error=1"})});
     if(!response.ok)throw new Error();
-    if(signout){location.assign("/");return;}
+    if(signout){location.assign("/help");return;}
     const data=await response.json(),target=new URL(data.url);
     if(target.origin!=="https://accounts.google.com")throw new Error();
     location.assign(target.href);
