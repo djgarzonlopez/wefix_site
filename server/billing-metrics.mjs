@@ -8,8 +8,9 @@ export class BillingMetrics {
   workerStopped(){this.workerStart=0;this.workerLast=0;this.workerHealthy=0;}
   workerCycle(healthy){this.workerLast=Date.now()/1000;this.workerHealthy=healthy?1:0;}
   workerExposition(mode){
+    if(!["test","live"].includes(mode))throw Error("Invalid billing mode");
     const label=`{payment_mode="${mode}"}`;
-    return [["started_timestamp_seconds",this.workerStart],["last_cycle_timestamp_seconds",this.workerLast],["cycle_healthy",this.workerHealthy]].map(([name,value])=>`wefix_billing_worker_${name}${label} ${value}\n`).join("");
+    return [["started_timestamp_seconds",this.workerStart],["last_cycle_timestamp_seconds",this.workerLast],["cycle_healthy",this.workerHealthy]].map(([name,value])=>`# TYPE wefix_billing_worker_${name} gauge\nwefix_billing_worker_${name}${label} ${value}\n`).join("");
   }
   observe(operation,outcome){
     const key=operation+":"+outcome;
