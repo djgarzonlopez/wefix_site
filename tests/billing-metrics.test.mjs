@@ -7,19 +7,19 @@ const config={mode:"test",account:"acct_example"};
 test("billing metrics use only fixed labels and omit unknown input",()=>{
   const metrics=new BillingMetrics();
   metrics.observe("fulfilment","retry");metrics.observe("customer@example.invalid","error");
-  assert.match(metrics.exposition(),/operation="fulfilment",outcome="retry"} 1/);
-  assert.doesNotMatch(metrics.exposition(),/customer@example/);
-  assert.equal(metrics.exposition().split("\n").filter(x=>x.startsWith("wefix_")).length,25);
+  assert.match(metrics.exposition("test"),/operation="fulfilment",outcome="retry",payment_mode="test"} 1/);
+  assert.doesNotMatch(metrics.exposition("test"),/customer@example/);
+  assert.equal(metrics.exposition("test").split("\n").filter(x=>x.startsWith("wefix_")).length,25);
 });
 test("snapshot is scoped and failure never reports empty queues",async()=>{
   const pool={query:async(sql,args)=>{assert.deepEqual(args,["acct_example","test"]);return {rows:[{state:"paid",count:2,oldest_seconds:301}]};}};
   const out=await billingSnapshot(pool,config);
-  assert.match(out,/wefix_billing_purchases{state="paid"} 2/);
-  assert.match(out,/wefix_billing_oldest_state_seconds{state="paid"} 301/);
-  assert.match(out,/wefix_billing_purchases{state="review"} 0/);
+  assert.match(out,/wefix_billing_purchases{state="paid",payment_mode="test"} 2/);
+  assert.match(out,/wefix_billing_oldest_state_seconds{state="paid",payment_mode="test"} 301/);
+  assert.match(out,/wefix_billing_purchases{state="review",payment_mode="test"} 0/);
   await assert.rejects(billingSnapshot(pool,{...config,mode:"invalid"}));
   const failed=await billingExposition({query:async()=>{throw Error("database");}},config,new BillingMetrics());
-  assert.match(failed,/wefix_billing_snapshot_up 0/);
+  assert.match(failed,/wefix_billing_snapshot_up\{payment_mode="test"\} 0/);
   assert.doesNotMatch(failed,/wefix_billing_purchases{/);
 });
 test("collector admits all existing and billing metric samples within bounded limit",async()=>{
@@ -31,7 +31,7 @@ test("collector admits all existing and billing metric samples within bounded li
   for(const sample of samples){
     const [,name,labels=""]=sample.match(/^([a-z_]+)(?:{([^}]+)})? /);
     const values=Object.fromEntries(Array.from(labels.matchAll(/([a-z_]+)="([^"]*)"/g),m=>[m[1],m[2]]));
-    const key=[name,...["route_group","status_class","le","operation","outcome","state"].map(k=>values[k]||"")].join(";");
+    const key=[name,...["route_group","status_class","le","operation","outcome","state","payment_mode"].map(k=>values[k]||"")].join(";");
     assert.ok(matcher.test(key),key);
   }
   assert.ok(samples.length<Number(alloy.match(/sample_limit = (\d+)/)[1]));

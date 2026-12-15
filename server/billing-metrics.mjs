@@ -8,10 +8,11 @@ export class BillingMetrics {
     const key=operation+":"+outcome;
     if(this.counts.has(key))this.counts.set(key,this.counts.get(key)+1);
   }
-  exposition(){
+  exposition(mode){
+    if(!["test","live"].includes(mode))throw Error("Invalid billing mode");
     return ["# TYPE wefix_billing_operations_total counter",...Array.from(this.counts,([key,count])=>{
       const [operation,outcome]=key.split(":");
-      return 'wefix_billing_operations_total{operation="'+operation+'",outcome="'+outcome+'"} '+count;
+      return 'wefix_billing_operations_total{operation="'+operation+'",outcome="'+outcome+'",payment_mode="'+mode+'"} '+count;
     })].join("\n")+"\n";
   }
 }
@@ -28,14 +29,16 @@ export async function billingSnapshot(pool,config){
     const r=rows.find(x=>x.state===state);
     const count=r?.count??0,age=r?.oldest_seconds??0;
     if(!Number.isFinite(count)||count<0||!Number.isFinite(age)||age<0)throw Error("Invalid billing metrics snapshot");
-    out.push('wefix_billing_purchases{state="'+state+'"} '+count);
-    out.push('wefix_billing_oldest_state_seconds{state="'+state+'"} '+age);
+    out.push('wefix_billing_purchases{state="'+state+'",payment_mode="'+config.mode+'"} '+count);
+    out.push('wefix_billing_oldest_state_seconds{state="'+state+'",payment_mode="'+config.mode+'"} '+age);
   }
   return out.join("\n")+"\n";
 }
 // Only called by an admitted billing runtime from its authenticated scrape
 // handler. Snapshot failure must not masquerade as an empty payment queue.
 export async function billingExposition(pool,config,metrics){
-  try{return metrics.exposition()+await billingSnapshot(pool,config)+"wefix_billing_snapshot_up 1\n";}
-  catch{return metrics.exposition()+"wefix_billing_snapshot_up 0\n";}
+  const counters=metrics.exposition(config.mode);
+  const health='wefix_billing_snapshot_up{payment_mode="'+config.mode+'"} ';
+  try{return counters+await billingSnapshot(pool,config)+health+"1\n";}
+  catch{return counters+health+"0\n";}
 }

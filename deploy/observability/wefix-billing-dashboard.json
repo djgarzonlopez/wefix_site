@@ -1,11 +1,10 @@
 {
-  "uid": "wefix-billing-sandbox",
-  "title": "WeFix — Stripe payments (sandbox)",
-  "description": "Sandbox-only billing metrics; no data until explicit admission and scrape integration. Counts are database-wide snapshots, not per-instance totals. Reconciliation success is a completed check, not necessarily a payment. No customer data.",
+  "uid": "wefix-billing",
+  "title": "WeFix — Stripe payments",
+  "description": "Payment operations by deployment environment and Stripe payment mode. Test payments never represent spendable production credits. Database snapshots use max across replicas. Reconciliation success is a completed check, not proof of payment.",
   "tags": [
     "wefix",
-    "stripe",
-    "sandbox"
+    "stripe"
   ],
   "schemaVersion": 39,
   "timezone": "browser",
@@ -18,14 +17,56 @@
     "list": [
       {
         "name": "environment",
-        "label": "Sandbox environment",
-        "type": "constant",
-        "query": "sandbox",
+        "label": "Hosting environment",
+        "type": "custom",
+        "query": "production,staging,sandbox",
         "current": {
-          "text": "sandbox",
-          "value": "sandbox"
+          "text": "production",
+          "value": "production"
         },
-        "hide": 2
+        "multi": false,
+        "includeAll": false,
+        "options": [
+          {
+            "text": "production",
+            "value": "production",
+            "selected": true
+          },
+          {
+            "text": "staging",
+            "value": "staging",
+            "selected": false
+          },
+          {
+            "text": "sandbox",
+            "value": "sandbox",
+            "selected": false
+          }
+        ]
+      },
+      {
+        "name": "payment_mode",
+        "label": "Stripe mode",
+        "type": "custom",
+        "query": "test,live",
+        "current": {
+          "text": "test",
+          "value": "test"
+        },
+        "multi": false,
+        "includeAll": false,
+        "options": [
+          {
+            "text": "test",
+            "value": "test",
+            "selected": true
+          },
+          {
+            "text": "live",
+            "value": "live",
+            "selected": false
+          }
+        ]
       }
     ]
   },
@@ -47,7 +88,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (state) (wefix_billing_purchases{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",state=~\"pending|paid|review\"})",
+          "expr": "max by (state) (wefix_billing_purchases{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",payment_mode=\"$payment_mode\",state=~\"pending|paid|review\"})",
           "legendFormat": "{{state}}",
           "datasource": {
             "type": "prometheus",
@@ -85,7 +126,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max(wefix_billing_oldest_state_seconds{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",state=\"paid\"})",
+          "expr": "max(wefix_billing_oldest_state_seconds{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",payment_mode=\"$payment_mode\",state=\"paid\"})",
           "legendFormat": "Oldest paid",
           "datasource": {
             "type": "prometheus",
@@ -123,7 +164,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max(wefix_billing_purchases{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",state=\"review\"})",
+          "expr": "max(wefix_billing_purchases{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",payment_mode=\"$payment_mode\",state=\"review\"})",
           "legendFormat": "Review",
           "datasource": {
             "type": "prometheus",
@@ -161,7 +202,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "min(wefix_billing_snapshot_up{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\"})",
+          "expr": "min(wefix_billing_snapshot_up{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",payment_mode=\"$payment_mode\"})",
           "legendFormat": "Snapshot health",
           "datasource": {
             "type": "prometheus",
@@ -199,7 +240,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (operation,outcome) (rate(wefix_billing_operations_total{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",operation=~\"checkout|webhook\"}[5m]))",
+          "expr": "sum by (operation,outcome) (rate(wefix_billing_operations_total{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",payment_mode=\"$payment_mode\",operation=~\"checkout|webhook\"}[5m]))",
           "legendFormat": "{{operation}} / {{outcome}}",
           "datasource": {
             "type": "prometheus",
@@ -237,7 +278,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (operation,outcome) (rate(wefix_billing_operations_total{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",operation=~\"reconciliation|fulfilment\"}[5m]))",
+          "expr": "sum by (operation,outcome) (rate(wefix_billing_operations_total{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",payment_mode=\"$payment_mode\",operation=~\"reconciliation|fulfilment\"}[5m]))",
           "legendFormat": "{{operation}} / {{outcome}}",
           "datasource": {
             "type": "prometheus",
@@ -275,7 +316,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(wefix_billing_operations_total{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",operation=\"receipt\",outcome=\"error\"}[15m]))",
+          "expr": "sum(increase(wefix_billing_operations_total{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",payment_mode=\"$payment_mode\",operation=\"receipt\",outcome=\"error\"}[15m]))",
           "legendFormat": "Failures / 15m",
           "datasource": {
             "type": "prometheus",
@@ -313,7 +354,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (state) (wefix_billing_oldest_state_seconds{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",state=~\"pending|paid|review\"})",
+          "expr": "max by (state) (wefix_billing_oldest_state_seconds{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",payment_mode=\"$payment_mode\",state=~\"pending|paid|review\"})",
           "legendFormat": "{{state}}",
           "datasource": {
             "type": "prometheus",

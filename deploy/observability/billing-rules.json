@@ -1,0 +1,75 @@
+{
+  "folderUid": "wefix-observability",
+  "group": "WeFix website",
+  "orgId": 1,
+  "isPaused": true,
+  "keepFiringFor": "5m",
+  "rules": [
+    {
+      "uid": "wefix-billing-snapshot",
+      "title": "WeFix Billing snapshot unhealthy",
+      "expr": "min by (payment_mode) (wefix_billing_snapshot_up{job=\"wefix-website\",product=\"wefix\",environment=\"production\",payment_mode=~\"test|live\"})",
+      "op": "lt",
+      "threshold": 1,
+      "pending": "2m",
+      "severity": "critical",
+      "panel": 4,
+      "description": "Check PostgreSQL connectivity and billing snapshot errors."
+    },
+    {
+      "uid": "wefix-billing-absent",
+      "title": "WeFix Billing metrics absent",
+      "expr": "absent_over_time(wefix_billing_snapshot_up{job=\"wefix-website\",product=\"wefix\",environment=\"production\",payment_mode=~\"test|live\"}[5m])",
+      "op": "gt",
+      "threshold": 0,
+      "pending": "2m",
+      "severity": "critical",
+      "panel": 4,
+      "description": "After admission, verify website metrics authentication and Alloy metric filtering."
+    },
+    {
+      "uid": "wefix-billing-delay",
+      "title": "WeFix Paid credits delayed",
+      "expr": "max by (payment_mode) (wefix_billing_oldest_state_seconds{job=\"wefix-website\",product=\"wefix\",environment=\"production\",payment_mode=~\"test|live\",state=\"paid\"})",
+      "op": "gt",
+      "threshold": 600,
+      "pending": "5m",
+      "severity": "critical",
+      "panel": 2,
+      "description": "Check worker leases and ledger receipt; never charge again."
+    },
+    {
+      "uid": "wefix-billing-retry",
+      "title": "WeFix Credit fulfilment retries",
+      "expr": "sum by (payment_mode) (increase(wefix_billing_operations_total{job=\"wefix-website\",product=\"wefix\",environment=\"production\",payment_mode=~\"test|live\",operation=\"fulfilment\",outcome=\"retry\"}[15m]))",
+      "op": "gt",
+      "threshold": 3,
+      "pending": "2m",
+      "severity": "warning",
+      "panel": 6,
+      "description": "Inspect bounded worker failures and credit delivery."
+    },
+    {
+      "uid": "wefix-billing-webhook",
+      "title": "WeFix Stripe webhook errors",
+      "expr": "sum by (payment_mode) (increase(wefix_billing_operations_total{job=\"wefix-website\",product=\"wefix\",environment=\"production\",payment_mode=~\"test|live\",operation=\"webhook\",outcome=\"error\"}[15m]))",
+      "op": "gt",
+      "threshold": 5,
+      "pending": "2m",
+      "severity": "warning",
+      "panel": 5,
+      "description": "Check Stripe deliveries and signature configuration; invalid external requests also count."
+    },
+    {
+      "uid": "wefix-billing-review",
+      "title": "WeFix Payment review queue",
+      "expr": "max by (payment_mode) (wefix_billing_purchases{job=\"wefix-website\",product=\"wefix\",environment=\"production\",payment_mode=~\"test|live\",state=\"review\"})",
+      "op": "gt",
+      "threshold": 0,
+      "pending": "5m",
+      "severity": "warning",
+      "panel": 3,
+      "description": "Review restricted payment evidence; never reverse credits automatically."
+    }
+  ]
+}
