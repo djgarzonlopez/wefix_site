@@ -57,6 +57,7 @@ export function stripeClient(config,fetchImpl=fetch){
     session:id=>request("/checkout/sessions/"+encodeURIComponent(id)),
     sessionsForCustomer:(customer,since,cursor)=>request("/checkout/sessions",{params:{customer,"created[gte]":since,limit:100,...(cursor?{starting_after:cursor}:{})}}),
     expire:(id,purchaseId)=>request("/checkout/sessions/"+encodeURIComponent(id)+"/expire",{method:"POST",key:"wefix-expire-"+purchaseId}),
+    charge:id=>request("/charges/"+encodeURIComponent(id)),
     paymentIntent:id=>request("/payment_intents/"+encodeURIComponent(id),{params:{"expand[0]":"latest_charge"}}),
     refundsForCharge:id=>request("/refunds",{params:{charge:id,limit:1}}),
     disputesForCharge:id=>request("/disputes",{params:{charge:id,limit:1}}),
