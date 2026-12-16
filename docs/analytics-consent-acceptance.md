@@ -61,3 +61,15 @@ again; no extra unapproved persistent storage is introduced.
 
 Browser CI now covers the ordinary waitlist anchor, an unsafe same-document
 fragment change, and two-tab withdrawal when the preference writes throw.
+
+## Cookie policy page
+
+The new /cookies.html route follows the same preference-only renderer as
+/privacy.html. Both remain tracking-free, including for accepted preferences.
+When FIX-19 is not approved, the original checked-in legal HTML is served
+without analytics markup or any Google CSP allowance. The browser test
+exercises disabled-policy parity and withdrawal from /cookies.html.
+Both draft policies now describe the dormant/proposed analytics state
+consistently. Neither the necessary-cookie inventory nor the final legal
+copy is approved; reconcile Better Auth, incumbent tool cookies, actual
+Google behavior and all remaining placeholders before activation.

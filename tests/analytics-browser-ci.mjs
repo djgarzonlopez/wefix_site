@@ -8,6 +8,7 @@ const {chromium}=createRequire(process.env.WEFIX_BROWSER_PACKAGE)("playwright");
 const origin="https://wefix.pics",id="GTM-KP4VPD6Z";
 const fixture=await readFile(new URL("../index.html",import.meta.url),"utf8");
 const privacy=await readFile(new URL("../privacy.html",import.meta.url),"utf8");
+const cookies=await readFile(new URL("../cookies.html",import.meta.url),"utf8");
 const browser=await chromium.launch({headless:true});
 const context=await browser.newContext({reducedMotion:"reduce",serviceWorkers:"block"});
 let approved=true, requests=0, fail=false;
@@ -16,10 +17,10 @@ const mime={".js":"application/javascript",".css":"text/css",".svg":"image/svg+x
 await context.route("**/*",async route=>{
   const req=route.request(),u=new URL(req.url());
   if(u.origin===origin){
-    if(["/","/index.html","/privacy.html","/help/conversations"].includes(u.pathname)){
+    if(["/","/index.html","/privacy.html","/cookies.html","/help/conversations"].includes(u.pathname)){
       const headers=await req.allHeaders();
       const page=analyticsPage({approved,production:true,path:u.pathname,search:u.search,id},headers.cookie);
-      const html=u.pathname==="/privacy.html"?privacy:u.pathname==="/help/conversations"?"<body>Private help</body>":fixture;
+      const html=u.pathname==="/cookies.html"?cookies:u.pathname==="/privacy.html"?privacy:u.pathname==="/help/conversations"?"<body>Private help</body>":fixture;
       return route.fulfill({contentType:"text/html",headers:{"content-security-policy":websiteCsp(u.pathname,page),"cache-control":"private, no-store","referrer-policy":"no-referrer"},body:renderAnalytics(html,page)});
     }
     if(/^\/(js|css|assets)\/[A-Za-z0-9_./-]+$/.test(u.pathname)&&!u.pathname.includes("..")){
@@ -54,8 +55,11 @@ try{
   await page.goto(origin+"/");
   assert.equal(await page.locator("#analytics-consent").count(),0);
   assert.equal(requests,0);
+  await page.goto(origin+"/cookies.html");
+  assert.equal(await page.locator("#analytics-consent").count(),0);
+  assert.equal(requests,0);
   approved=true;
-  await page.reload();
+  await page.goto(origin+"/");
   assert(await page.getByRole("button",{name:"Reject analytics",exact:true}).isVisible());
   assert.equal(requests,0);
   await choose(page,"Reject analytics");
@@ -84,7 +88,9 @@ try{
   assert(!JSON.stringify(await page.evaluate(()=>window.dataLayer)).includes("analytics@example.invalid"));
   // Privacy page never loads GTM and can revoke consent in another tab.
   const prefs=await context.newPage();
-  await prefs.goto(origin+"/privacy.html");
+  await prefs.goto(origin+"/cookies.html");
+  assert.equal(await prefs.getByRole("heading",{name:"Cookie policy",exact:true}).count(),1);
+  assert.equal(await prefs.locator("#analytics-consent").getAttribute("data-load"),"no");
   assert.equal(requests,1);
   assert.equal(await prefs.locator("#analytics-consent").count(),1);
   assert.deepEqual(await events(prefs),[]);

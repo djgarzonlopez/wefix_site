@@ -93,3 +93,19 @@ test("blocked cookie reads and writes fail closed without throwing",()=>{
   assert.equal(startContainer({...f,id,load:true}),false);
   assert.equal(f.scripts.length,0);
 });
+
+test("cookie policy is a preference-only surface behind the same policy gate",()=>{
+  for(const cookie of ["",accept,reject]){
+    const page=analyticsPage({...opts,path:"/cookies.html"},cookie);
+    assert.equal(page.preferences,true);
+    assert.equal(page.containerId,"");
+    assert.equal(page.load,false);
+    assert.match(renderAnalytics("<body>policy</body>",page),/Cookie settings/);
+    assert(!websiteCsp("/cookies.html",page).includes("google"));
+  }
+  for(const overrides of [{approved:false},{production:false},{id:""},{search:"?x=1"}]){
+    const page=analyticsPage({...opts,path:"/cookies.html",...overrides},accept);
+    assert.equal(page.preferences,false);
+    assert.equal(renderAnalytics("<body>policy</body>",page),"<body>policy</body>");
+  }
+});
