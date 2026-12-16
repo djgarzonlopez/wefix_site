@@ -34,7 +34,7 @@ const poller=statusPoller({
     return true;
   },
   onExhausted:()=>{
-    say(lastState==="paid"?"Payment verified. Credits are still being added automatically. You can leave this page and check your purchase history later.":"Payment is not yet verified. You can check the existing purchase again or return to your purchase history.");
+    say(lastState==="paid"?(mode==="test"?"Test payment verified. Test credits are still being recorded automatically. You can check your purchase history later.":"Payment verified. Credits are still being added automatically. You can leave this page and check your purchase history later."):"Payment is not yet verified. You can check the existing purchase again or return to your purchase history.");
   }
 });
 function visibility(){
@@ -61,7 +61,7 @@ function renderStatus(p,fromPoll=false){
   closeElement();$("packages").hidden=true;$("retry").hidden=true;$("cancel-checkout").hidden=true;$("buy-more").hidden=true;
   $("check-status").hidden=!["pending","paid"].includes(p.state);
   if(p.state==="fulfilled"){clearAttempt();$("buy-more").hidden=false;say(mode==="test"?"Test payment verified. Test credits recorded; no spendable credits added.":"Payment verified. Your credits are available.");}
-  else if(p.state==="paid"){confirmed=true;say("Payment verified. Your credits are being added.");if(!fromPoll)poller.start(p.id);}
+  else if(p.state==="paid"){confirmed=true;say(mode==="test"?"Test payment verified. Your test credits are being added; these will not be spendable.":"Payment verified. Your credits are being added.");if(!fromPoll)poller.start(p.id);}
   else if(p.state==="review"){poller.stop();confirmed=true;say("Your payment requires review. Do not pay again.");}
   else if(p.state==="expired")showPackages("This checkout closed without payment. You can choose another package.");
   else {
@@ -77,12 +77,14 @@ async function check(){
   if(!attempt||busy)return;
   poller.stop();busy=true;$("check-status").disabled=true;$("cancel-checkout").disabled=true;
   try{
-    const p=await api("purchases/"+attempt.purchaseId+"/recover",{});renderStatus(p);
+    const p=await api("purchases/"+attempt.purchaseId+"/recover",{});
+    if(lastState==="paid"&&["pending","expired"].includes(p.state))throw Error("Unexpected payment state");
+    renderStatus(p);
   }catch(err){
     // Local attempt may predate any durable reservation. Discover the
     // authoritative outstanding row before allowing a fresh checkout.
     let recovered=false;
-    if(err?.status===404){
+    if(err?.status===404&&lastState!=="paid"){
       try{
         const outstanding=(await api("outstanding")).purchase;
         if(!outstanding){showPackages("No active purchase found. Choose a package to continue.");recovered=true;}
@@ -92,7 +94,7 @@ async function check(){
         }
       }catch{}
     }
-    if(!recovered){say("Unable to verify payment yet. Please check again. Do not pay again.");$("check-status").hidden=false;$("cancel-checkout").hidden=true;}
+    if(!recovered){say(lastState==="paid"?"Payment verified. Unable to refresh credit allocation. Please check again; do not pay again.":"Unable to verify payment yet. Please check again. Do not pay again.");$("check-status").hidden=false;$("cancel-checkout").hidden=true;}
   }finally{busy=false;$("check-status").disabled=false;$("cancel-checkout").disabled=false;}
 }
 async function cancelCheckout(){
