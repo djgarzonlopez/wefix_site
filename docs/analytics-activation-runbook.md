@@ -90,7 +90,7 @@ requirements. A retry of unchanged reviewed source reuses its verified image;
 a changed source uses a new stable tag. Do not move an existing tag.
 
 Verify release readiness on the website host at 127.0.0.1:8082, not at a
-public private-health endpoint. Verify the landing and privacy HTML with
+public private-health endpoint. Verify the landing, privacy and cookie-policy HTML with
 no consent cookie and with the fixture cookie
 __Host-wefix_analytics_v1=accepted: no analytics-consent element, no
 analytics-consent.js reference, no GTM/GA origin in CSP, and no Google
@@ -103,7 +103,7 @@ missing security headers is not proof of the dynamic release.
 - FIX-19 approved: data controller/privacy notice, optional analytics
   purpose, 180-day proposed preference duration, actual GA cookie names and
   lifetimes, GA retention, transfer/processor disclosures and withdrawal.
-  The current privacy document is a draft and still says no analytics.
+  The current privacy and cookie documents are drafts and describe the dormant/proposed state; replace them with approved accurate disclosures.
 - Actual WeFix GA4 property and web measurement ID confirmed. Separate
   mAIstudio destinations. Advertising, enhanced measurement, automatic
   page views and automatic form/click tracking disabled.

@@ -27,9 +27,9 @@ export function consentChoice(header="") {
 export function analyticsPage(options={},cookieHeader="") {
   const config=analyticsConfig(options);
   const {approved=analyticsPolicyApproved,production=false,path="/",search="",id=productionContainerId()}=options;
-  // Privacy is a preference-management surface, not a tracking surface.
+  // Legal pages are preference-management surfaces, never tracking surfaces.
   const preferences=Boolean(config.containerId||(
-    approved&&production&&path==="/privacy.html"&&!search&&containerId(id)
+    approved&&production&&["/privacy.html","/cookies.html"].includes(path)&&!search&&containerId(id)
   ));
   const choice=preferences?consentChoice(cookieHeader):"";
   return Object.freeze({containerId:config.containerId,preferences,choice,load:Boolean(config.containerId&&choice==="accepted")});
@@ -51,7 +51,7 @@ export function renderAnalytics(html,page) {
     '<button type="button" class="analytics-settings" aria-expanded="'+expanded+'" aria-controls="analytics-options">Cookie settings</button>'+
     '<section id="analytics-options"'+(page.choice?' hidden':'')+'><h2>Analytics cookies</h2>'+
     '<p>Optional analytics helps us understand how WeFix is used. We use Google Analytics for this purpose. You can accept or reject analytics and change your choice at any time. Essential website functions remain available.</p>'+
-    '<p><a href="/privacy.html">Privacy policy</a></p>'+
+    '<p><a href="/privacy.html">Privacy policy</a> · <a href="/cookies.html">Cookie policy</a></p>'+
     '<div class="analytics-actions"><button type="button" data-choice="accepted">Accept analytics</button><button type="button" data-choice="rejected">Reject analytics</button></div>'+
     '<p role="status" data-consent-status>'+(page.choice==="accepted"?"Analytics accepted.":page.choice==="rejected"?"Analytics rejected.":"No preference saved.")+'</p></section></aside>'+
     '<script type="module" src="/js/analytics-consent.js"></script>';
