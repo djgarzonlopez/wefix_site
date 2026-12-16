@@ -96,7 +96,7 @@ function renderStatus(p,fromPoll=false){
 }
 async function check(){
   if(!attempt||busy)return;
-  poller.stop();busy=true;$("check-status").disabled=true;$("cancel-checkout").disabled=true;
+  poller.stop();busy=true;confirmed=true;$("retry").hidden=true;$("check-status").disabled=true;$("cancel-checkout").disabled=true;
   try{
     const p=await api("purchases/"+attempt.purchaseId+"/recover",{});
     if(lastState==="paid"&&["pending","expired"].includes(p.state))throw Error("Unexpected payment state");
