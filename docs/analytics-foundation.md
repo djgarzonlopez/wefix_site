@@ -56,7 +56,7 @@ GTM launch checklist:
   lifetime and policy text. Add a persistent privacy settings entry on other
   customer-facing pages before enabling collection beyond the landing page.
 - Test rejection, acceptance, reload, withdrawal, duplicate cookies, multiple
-  tabs, blocked cookie storage, and no tracking on query/fragment URLs.
+  tabs, blocked cookie storage, and no tracking on query URLs or arbitrary fragments (only exact public section anchors are eligible).
 - Preview/DebugView validation may require a separate non-production CSP;
   never broaden production CSP merely to enable preview tooling.
 - Do not flip analyticsPolicyApproved until FIX-19 and container review are

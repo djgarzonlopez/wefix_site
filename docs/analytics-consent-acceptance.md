@@ -40,3 +40,24 @@ the cookie could not be written. The Node VM regression test exercises the
 exact template source with mocked sandbox APIs, not Google's interpreter.
 Verify actual template permissions, tag order and requests in the isolated
 Google workspace before activation.
+
+## Navigation and denied-storage edge cases
+
+The only allowed landing fragments are the exact built-in section anchors
+(main, top, what, examples, how, pricing, waitlist, faq). They are public
+navigation, never sent as page context. The canonical page location stays
+https://wefix.pics/; arbitrary/encoded fragments and all queries remain
+blocked. If a running document changes to an unsafe URL, stop application
+events, deny consent and reload so the Google runtime is removed. Native
+tag payloads still require validation; this cannot prevent every in-flight
+request at the instant a URL or preference changes.
+
+Cookie getter/setter exceptions fail closed. Explicit withdrawal is
+broadcast to other tabs even if the cookie cannot be changed; those tabs
+stop their runtime/event interface and do not reload into a stale grant.
+A fresh document may still see a persisted accepted cookie when the browser
+refuses both saving and deletion. The user must resolve storage and reject
+again; no extra unapproved persistent storage is introduced.
+
+Browser CI now covers the ordinary waitlist anchor, an unsafe same-document
+fragment change, and two-tab withdrawal when the preference writes throw.
