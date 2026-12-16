@@ -73,3 +73,22 @@ Both draft policies now describe the dormant/proposed analytics state
 consistently. Neither the necessary-cookie inventory nor the final legal
 copy is approved; reconcile Better Auth, incumbent tool cookies, actual
 Google behavior and all remaining placeholders before activation.
+
+## Dormant final-image boundary
+
+The disposable final production image now verifies that NODE_ENV is
+production and the intended GTM ID is present, then tests 17 actual routes
+with five synthetic preference-header variants (85 HTTP responses). This
+includes valid accepted and rejected cookies, duplicate/conflicting cookies,
+no cookie and unknown values; public landing/legal/help pages, sensitive
+auth/support/payment routes, and the still-disabled native processing
+route. It follows no redirect and never contacts the live website or
+Google. No response may expand Google CSP, render analytics script/consent
+markup or set an analytics cookie. The ordinary route status/redirect
+contracts must remain intact.
+
+This is specifically a closed-policy acceptance test. A future separately
+approved activation PR must revise eligible-route expectations explicitly
+while retaining the sensitive-route and rejection/invalid-consent checks.
+The intercepted browser suite still covers the hypothetical approved mode;
+real Google payload/withdrawal behavior is a separate acceptance gate.

@@ -50,5 +50,8 @@ test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/help/conversations")" = 3
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/metrics")" = 404
 python3 -I tests/website-http-ci.py
 node tests/website-cookie-ci.mjs
+# Verify the fixture actually reaches the container before testing the closed gate.
+"${compose[@]}" exec -T website node -e 'if(process.env.NODE_ENV!=="production"||process.env.GTM_CONTAINER_ID!=="GTM-KP4VPD6Z")process.exit(1)'
+node tests/analytics-image-ci.mjs
 node tests/website-browser-ci.mjs
 echo WEBSITE_PRODUCTION_IMAGE_ACCEPTANCE=PASS
