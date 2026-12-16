@@ -28,7 +28,7 @@ export function startContainer({win,doc,id,load}) {
   win.dataLayer=win.dataLayer||[];
   function gtag(){win.dataLayer.push(arguments);}
   gtag("consent","default",consentState(false));
-  gtag("consent","update",consentState(true));
+  // Only the reviewed native GTM Consent Initialization tag can grant\n  // analytics_storage from the current cookie; never queue a stale grant.
   win.dataLayer.push({"gtm.start":Date.now(),event:"gtm.js"});
   // Configure GTM to use these explicit values, not the browser URL/referrer.
   win.dataLayer.push({event:"wefix_page_view",page_location:"https://wefix.pics/",page_referrer:""});
@@ -67,6 +67,7 @@ export function init(win,doc) {
       // No new application events are permitted while the document unloads.
       function gtag(){win.dataLayer.push(arguments);}
       gtag("consent","update",consentState(false));
+      win.dataLayer.push({event:"wefix_consent_withdrawn"});
     }
     clearAnalyticsCookies(doc);
   };

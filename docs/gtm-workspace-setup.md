@@ -29,13 +29,24 @@ Use the actual GA4 web stream measurement ID. Verify it belongs to WeFix.
    Require additional analytics_storage consent. Fire on the custom event,
    once per event. Under tag sequencing use the Google tag as setup and stop
    the event tag if setup fails.
-6. Implement a reviewed native GTM consent template using getCookieValues
-   and setDefaultConsentState/updateConsentState on Consent Initialization.
-   Grant analytics only when exactly one __Host-wefix_analytics_v1 cookie
-   equals accepted; otherwise deny. All three advertising consent types
-   remain denied. Grant the template only cookie-read and consent permissions.
-   Never use Custom HTML or queued gtag calls as the GTM consent initializer.
-   See https://developers.google.com/tag-platform/security/guides/consent
+6. Create a native **Tag Template** named WF - Consent. Under Fields add a
+   text input named mode; enter either initialize or withdraw in each tag
+   instance. Paste the entire reviewed deploy/analytics/consent-template.js
+   source into Code. Under Permissions allow reading only the literal
+   __Host-wefix_analytics_v1 cookie and write access only to analytics_storage,
+   ad_storage, ad_user_data and ad_personalization. Do not grant network,
+   data layer, arbitrary cookie or global access.
+   Create two instances: WF - Consent initialization with mode initialize,
+   fired on Consent Initialization - All Pages; WF - Consent withdrawal with
+   mode withdraw, fired on the exact Custom Event wefix_consent_withdrawn.
+   Neither consent tag requires additional consent to execute. The withdrawal
+   event must never be attached to a measurement tag. The browser queues only
+   a denied default and, on withdrawal, a denied update plus the explicit
+   withdrawal event. Only the native template grants analytics, based on a
+   fresh literal cookie read. Never use Custom HTML for this template.
+   Run the template in GTM's editor/test environment and compare behaviour
+   to tests/gtm-consent-template.test.mjs. See
+   https://developers.google.com/tag-platform/tag-manager/templates/consent-apis
 7. Export the unpublished workspace and compare to the recipe. Resolve native
    template parameter differences and numerical tag/trigger references before
    generating any actual import archive.
