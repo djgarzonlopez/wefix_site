@@ -53,7 +53,7 @@ jobs:
       - name: PostgreSQL commerce acceptance
         env:
           WEFIX_COMMERCE_CI_DATABASE: postgresql://wefix:wefix@localhost:5432/wefix
-        run: node --test tests/commerce-postgres-ci.mjs
+        run: node --test tests/commerce-postgres-ci.mjs tests/stripe-event-postgres-ci.mjs
       - run: python3 -m unittest discover -s tests -p 'test_log*.py'
       - run: docker run --rm -v "$PWD/deploy/observability/config.alloy:/etc/alloy/config.alloy:ro" grafana/alloy:v1.16.1 validate /etc/alloy/config.alloy
       - run: sh -n deploy/observability/activate.sh
