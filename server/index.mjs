@@ -254,7 +254,7 @@ app.post("/metrics/events",(req,res)=>{
   res.type("application/json").send(telemetry.drain());
 });
 for(const p of ["/assets","/css","/js"]) app.use(p,express.static(path.join(root,p.slice(1)),{dotfiles:"deny",index:false,redirect:false}));
-for(const file of ["privacy.html","terms.html","acceptable-use.html","robots.txt","sitemap.xml","404.html"])app.get("/"+file,(_req,res)=>res.sendFile(path.join(root,file)));
+for(const file of ["privacy.html","terms.html","acceptable-use.html","cookies.html","robots.txt","sitemap.xml","404.html"])app.get("/"+file,(_req,res)=>res.sendFile(path.join(root,file)));
 app.get(["/","/index.html"],async(_req,res)=>{
   const page=res.locals.analytics;
   if(!page.containerId)return res.sendFile(path.join(root,"index.html"));

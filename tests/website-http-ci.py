@@ -7,7 +7,7 @@ import urllib.error
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BASE = "http://127.0.0.1:8082"
 
-for path in ["index.html","privacy.html","terms.html","acceptable-use.html","robots.txt","sitemap.xml","js/main.js","css/styles.css", *[str(p.relative_to(ROOT)) for p in (ROOT/"assets").rglob("*") if p.is_file()]]:
+for path in ["index.html","privacy.html","terms.html","acceptable-use.html","cookies.html","robots.txt","sitemap.xml","js/main.js","css/styles.css", *[str(p.relative_to(ROOT)) for p in (ROOT/"assets").rglob("*") if p.is_file()]]:
     with urllib.request.urlopen(BASE+"/"+path,timeout=10) as res:
         assert res.status==200, path
         assert hashlib.sha256(res.read()).digest()==hashlib.sha256((ROOT/path).read_bytes()).digest(),path
