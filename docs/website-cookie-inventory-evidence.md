@@ -16,8 +16,8 @@ The locked dependency is Better Auth 1.7.7. In server/auth.mjs:
   This is a rolling renewal configuration, not a claim that every session
   has an absolute seven-day maximum.
 - Session cookie caching is disabled.
-- Google OAuth state is transient; confirm the actual short-lived cookie
-  name and expiry from the disposable-image smoke below.
+- Google OAuth state is transient; the disposable-image smoke below
+  observed its actual cookie name and expiry.
 - The optional native email sign-in plugin has 900-second magic-link tokens.
   This is a token lifetime, not a cookie lifetime.
 
@@ -40,6 +40,25 @@ raw cookie values, OAuth URLs/state, response headers, session IDs and user
 data are never printed. This test is intentionally scoped to the disposable
 production image, not the live site. A passing run provides observed evidence
 of initiation, not proof of completed authentication, renewal or revocation.
+
+### Observed result — 2026-12-16
+
+[PR #59 CI, run 49842806005](https://github.com/mAIstudio-ltd/wefix-website/actions/runs/49842806005), exact head 66f406d569b51a5715244c03cf19b703c35b8ac8:
+
+| Observation | Result |
+| --- | --- |
+| Anonymous routes tested | No Set-Cookie headers; no Google CSP allowance |
+| OAuth state cookie | `__Secure-wefix.state` |
+| Max-Age | 300 seconds (5 minutes) |
+| Secure / HttpOnly | Both present |
+| SameSite | Lax |
+| Domain / path | Host-only / root path |
+
+The library's documented session_token name and configured prefix predict
+`__Secure-wefix.session_token`, but it was not issued in this initiation-only
+test. Confirm its actual name, expiry and renewal on completed login; do
+not label it an observed cookie yet. The public cookie draft distinguishes
+observed metadata from the remaining acceptance work.
 
 ## Remaining inventory acceptance
 
