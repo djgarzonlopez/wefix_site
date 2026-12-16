@@ -31,3 +31,12 @@ sequencing, exact Google payloads and in-flight requests during withdrawal.
 Before enabling, agree FIX-19, replace the draft privacy policy's no-analytics
 statement with approved accurate disclosure, confirm cookie retention and
 review the actual GTM workspace. Do not loosen production CSP for preview.
+
+The native GTM consent template now lives in deploy/analytics/consent-template.js.
+Both native initialization and withdrawal instances are mandatory. The
+browser no longer queues an analytics grant: the template reads the current
+literal cookie to decide consent. Withdrawal explicitly denies even when
+the cookie could not be written. The Node VM regression test exercises the
+exact template source with mocked sandbox APIs, not Google's interpreter.
+Verify actual template permissions, tag order and requests in the isolated
+Google workspace before activation.

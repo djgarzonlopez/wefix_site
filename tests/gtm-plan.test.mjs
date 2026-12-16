@@ -23,3 +23,14 @@ test("isolated landing recipe has three exact event mappings and four consent-ga
   assert.equal(config.find(x=>x.map[0].value==="send_page_view").map[1].value,"false");
   assert.equal(plan.tags[1].parameter.find(p=>p.key==="eventName").value,"page_view");
 });
+
+test("recipe includes native consent initialization and withdrawal, not measurement triggers",()=>{
+  const plan=buildPlan("G-ABC1234567");
+  assert.deepEqual(plan.consentTemplate.instances.map(x=>[x.mode,x.trigger,x.additionalConsent]),[
+    ["initialize","Consent Initialization - All Pages","none"],
+    ["withdraw","wefix_consent_withdrawn","none"]
+  ]);
+  assert.deepEqual(plan.consentTemplate.permissions.get_cookies,["__Host-wefix_analytics_v1"]);
+  assert.deepEqual(plan.consentTemplate.permissions.access_consent.write,["analytics_storage","ad_storage","ad_user_data","ad_personalization"]);
+  assert(!plan.triggers.some(x=>x.customEventFilter[0].parameter[1].value==="wefix_consent_withdrawn"));
+});

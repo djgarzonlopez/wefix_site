@@ -36,9 +36,20 @@ export function buildPlan(measurementId) {
     ],
     // Resolve these in the actual workspace. Google allocates numeric IDs.
     wiring:events.map(event=>({trigger:event.trigger,tag:"WF - GA4 "+event.destination,setupTag:"WF - Google tag",stopOnSetupFailure:true})),
+    // A native consent tag is intentionally not an API-shaped entity until
+    // the destination workspace allocates a custom template type and ID.
+    consentTemplate:{
+      source:"deploy/analytics/consent-template.js",
+      field:{name:"mode",type:"text",allowedValues:["initialize","withdraw"]},
+      permissions:{get_cookies:["__Host-wefix_analytics_v1"],access_consent:{write:["analytics_storage","ad_storage","ad_user_data","ad_personalization"]}},
+      instances:[
+        {name:"WF - Consent initialization",mode:"initialize",trigger:"Consent Initialization - All Pages",additionalConsent:"none"},
+        {name:"WF - Consent withdrawal",mode:"withdraw",trigger:"wefix_consent_withdrawn",additionalConsent:"none"}
+      ]
+    },
     requiredManualReview:[
       "Verify native tag template fields against an actual export from this workspace.",
-      "Install reviewed Consent Initialization template; deny by default, grant analytics only for exact accepted first-party preference.",
+      "Install both reviewed native consent template instances before any measurement tags; no queued browser grant.",
       "Require analytics_storage on every tag; advertising stays denied.",
       "Disable enhanced measurement, Google signals, advertising, user-provided data and automatic page views.",
       "Inspect actual network payload and verify page_view, CTA intent and successful waitlist response; no automatic click/form collection.",
