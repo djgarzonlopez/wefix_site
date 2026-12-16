@@ -27,3 +27,15 @@ test waitlist request; verify only named events and sanitized context.
 Reject or withdraw consent and repeat; no events should be sent. Failed or
 invalid waitlist submissions must not emit waitlist_joined. No production
 activation before FIX-19 and live network validation.
+
+The runtime interaction allowlist is intentionally restricted to these two
+events. The manual page view and consent events are emitted by the consent
+loader, not by the general interaction API. Future native funnel events are
+not accepted by the landing API; an optional analytics failure never changes
+the customer interaction result. Tests keep the interaction names aligned
+with the reviewed GTM recipe. The public browser API is not an authoritative
+conversion or fraud-prevention boundary; financial outcomes must come from
+verified server state, not arbitrary client calls.
+
+See [native funnel acceptance boundaries](native-funnel-analytics.md) for
+the future instrumenting decisions and current deployment constraints.
