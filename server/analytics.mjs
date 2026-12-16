@@ -19,8 +19,13 @@ export function consentChoice(header="") {
 }
 export function analyticsPage(options={},cookieHeader="") {
   const config=analyticsConfig(options);
-  const choice=config.containerId?consentChoice(cookieHeader):"";
-  return Object.freeze({containerId:config.containerId,choice,load:Boolean(config.containerId&&choice==="accepted")});
+  const {approved=analyticsPolicyApproved,production=false,path="/",search="",id=containerId()}=options;
+  // Privacy is a preference-management surface, not a tracking surface.
+  const preferences=Boolean(config.containerId||(
+    approved&&production&&path==="/privacy.html"&&!search&&containerId(id)
+  ));
+  const choice=preferences?consentChoice(cookieHeader):"";
+  return Object.freeze({containerId:config.containerId,preferences,choice,load:Boolean(config.containerId&&choice==="accepted")});
 }
 export function analyticsCsp(page) {
   // Advertising, preview tools, arbitrary origins and unsafe-eval remain blocked.
@@ -31,17 +36,23 @@ export function analyticsCsp(page) {
   }:{script:"",image:"",connect:""};
 }
 export function renderAnalytics(html,page) {
-  if(!page.containerId)return html;
+  if(!page.preferences)return html;
   const id=containerId(page.containerId);
-  if(!id)return html;
+  const expanded=page.choice?"false":"true";
   const markup='<link rel="stylesheet" href="/css/analytics-consent.css">'+
     '<aside id="analytics-consent" class="analytics-consent" aria-label="Analytics preferences" data-container="'+id+'" data-load="'+(page.load?"yes":"no")+'">'+
-    '<button type="button" class="analytics-settings" aria-expanded="false" aria-controls="analytics-options">Cookie settings</button>'+
-    '<section id="analytics-options" hidden><h2>Analytics cookies</h2>'+
+    '<button type="button" class="analytics-settings" aria-expanded="'+expanded+'" aria-controls="analytics-options">Cookie settings</button>'+
+    '<section id="analytics-options"'+(page.choice?' hidden':'')+'><h2>Analytics cookies</h2>'+
     '<p>Optional analytics helps us understand how WeFix is used. We use Google Analytics for this purpose. You can accept or reject analytics and change your choice at any time. Essential website functions remain available.</p>'+
     '<p><a href="/privacy.html">Privacy policy</a></p>'+
     '<div class="analytics-actions"><button type="button" data-choice="accepted">Accept analytics</button><button type="button" data-choice="rejected">Reject analytics</button></div>'+
-    '<p role="status" data-consent-status></p></section></aside>'+
+    '<p role="status" data-consent-status>'+(page.choice==="accepted"?"Analytics accepted.":page.choice==="rejected"?"Analytics rejected.":"No preference saved.")+'</p></section></aside>'+
     '<script type="module" src="/js/analytics-consent.js"></script>';
   return html.replace("</body>",markup+"</body>");
+}
+
+export function websiteCsp(path,page) {
+  const waitlist=["/","/index.html"].includes(path)?" https://djgl.lol/wefix/api/waitlist":"";
+  const ga=analyticsCsp(page);
+  return "default-src 'self'; script-src 'self'"+ga.script+"; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:"+ga.image+"; font-src 'self'; connect-src 'self'"+waitlist+ga.connect+"; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'";
 }

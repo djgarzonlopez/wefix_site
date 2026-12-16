@@ -94,6 +94,8 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/wefix-browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.58.2
           node "$RUNNER_TEMP/wefix-browser/node_modules/playwright/cli.js" install --with-deps chromium
           echo "WEFIX_BROWSER_PACKAGE=$RUNNER_TEMP/wefix-browser/package.json" >> "$GITHUB_ENV"
+      - name: Isolated analytics browser acceptance
+        run: node tests/analytics-browser-ci.mjs
       - name: Build and exercise final production image
         shell: bash
         run: |
