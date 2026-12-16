@@ -105,3 +105,19 @@ Use [offline GTM export review](gtm-export-review.md) on the complete
 unpublished workspace export. Its checks supplement, not replace, manual
 native-template/permissions/destination review and Google UAT. Do not
 publish based solely on a successful structural comparison.
+
+## Isolated test workspace
+
+Use the same reviewed recipe for a separately created test-only web container
+and GA4 stream. The explicit test switch never changes the website runtime.
+
+    node deploy/analytics/generate-gtm-plan.mjs G-TESTMEASUREMENT --test-container GTM-TESTCONTAINER > wefix-test-plan.json
+    node deploy/analytics/audit-gtm-workspace.mjs wefix-test-export.json G-TESTMEASUREMENT --test-container GTM-TESTCONTAINER
+
+Replace both example IDs. Verify the test measurement belongs to a separate
+test property and all linked destinations are non-production. The tools reject
+both known production GTM IDs in test mode; they cannot infer ownership of an
+arbitrary GA measurement ID. The audit must match the explicitly chosen
+container, and a test export is not production evidence. Production uses the
+original commands without --test-container. No publication or deployment is
+performed by either command.

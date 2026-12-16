@@ -55,3 +55,15 @@ test("untrusted export content is never evaluated or copied into findings",()=>{
   assert(!JSON.stringify(reviewExport(input,measurement,source)).includes("secret-fixture-email"));
   assert.throws(()=>reviewExport({containerVersion:{}},measurement,source));
 });
+
+test("test exports never match the production audit by accident",()=>{
+  const input=fixture(),container="GTM-TEST1234";
+  input.containerVersion.container.publicId=container;
+  assert(reviewExport(input,measurement,source).findings.length);
+  const matched=reviewExport(input,measurement,source,{testContainer:container});
+  assert.deepEqual(matched.findings,[]);
+  assert.equal(matched.destinationScope,"isolated-test");
+  input.containerVersion.container.publicId=expectedContainer;
+  assert(reviewExport(input,measurement,source,{testContainer:container}).findings.length);
+  assert.throws(()=>reviewExport(input,measurement,source,{testContainer:expectedContainer}));
+});

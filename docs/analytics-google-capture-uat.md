@@ -45,3 +45,9 @@ Complete actual native-template editor tests, consent/network inspection
 (including active-tab and storage failures), isolated test DebugView and
 privacy approval before publication. Do not enable production policy merely
 to run UAT. This tool has not yet been executed against a real test container.
+
+Before downloading any Google scripts, generate and review the test workspace
+with the same explicit test IDs using the --test-container commands in
+gtm-workspace-setup.md. Keep the redacted review report with the test evidence.
+An offline comparison alone is not approval; manually review the test
+property, permissions, native tags and destinations before running UAT.

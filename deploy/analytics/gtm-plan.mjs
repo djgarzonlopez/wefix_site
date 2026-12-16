@@ -1,9 +1,9 @@
 // Offline, reviewable GTM workspace recipe. No Google API calls or publication.
 import {productionContainer} from "../../server/analytics.mjs";
+import {planDestination} from "./destinations.mjs";
 export const expectedContainer=productionContainer;
-const measurementPattern=/^G-[A-Z0-9]{6,20}$/;
-export function buildPlan(measurementId) {
-  if(typeof measurementId!=="string"||!measurementPattern.test(measurementId)||measurementId==="G-XXXXXXXXXX")throw new Error("Provide the actual WeFix GA4 measurement ID");
+export function buildPlan(measurementId,options={}) {
+  const destination=planDestination(measurementId,options);
   const consent={consentStatus:"needed",consentType:{type:"list",list:[{type:"template",value:"analytics_storage"}]}};
   const template=(key,value)=>({type:"template",key,value});
   const variable=(name,key)=>({name,type:"v",parameter:[template("name",key),{type:"integer",key:"dataLayerVersion",value:"2"}]});
@@ -20,7 +20,8 @@ export function buildPlan(measurementId) {
     ]}],consentSettings:consent,tagFiringOption:"oncePerEvent"
   });
   return {
-    containerPublicId:expectedContainer,
+    containerPublicId:destination.container,
+    destinationScope:destination.scope,
     measurementId,
     // These are API-shaped workspace entities, not a Google-exported import archive.
     variables:[variable("WF - Page location","page_location"),variable("WF - Page referrer","page_referrer")],

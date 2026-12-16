@@ -46,3 +46,15 @@ test("proposed short-lived non-renewing cookies and GA retention need FIX-19 app
   assert.equal(plan.proposedPrivacySettings.eventDataRetentionMonths,2);
   assert.equal(plan.proposedPrivacySettings.resetUserDataOnNewActivity,false);
 });
+
+test("test recipe requires an explicit distinct container and preserves all tag controls",()=>{
+  const id="G-TEST123456",container="GTM-TEST1234";
+  const prod=buildPlan(id),testPlan=buildPlan(id,{testContainer:container});
+  assert.equal(prod.destinationScope,"production");
+  assert.equal(testPlan.destinationScope,"isolated-test");
+  assert.equal(testPlan.containerPublicId,container);
+  assert.deepEqual(testPlan.tags,prod.tags);
+  assert.deepEqual(testPlan.consentTemplate,prod.consentTemplate);
+  for(const testContainer of ["",null,undefined,"GTM-KP4VPD6Z","GTM-583CV4N8","bad"])assert.throws(()=>buildPlan(id,{testContainer}));
+  assert.throws(()=>buildPlan(id,{containerPublicId:container}));
+});
