@@ -43,8 +43,9 @@ before legal publication.
 - https://developers.google.com/tag-platform/security/guides/customize-cookies
 
 This is not a complete essential cookie inventory: the website also supports
-authentication and other service features. Independently document actual
-Better Auth and any other necessary cookies, lifetimes and purposes. The
+authentication and other service features. See [website cookie inventory evidence](website-cookie-inventory-evidence.md)
+for the observed OAuth initiation cookie and source session settings. Complete
+the authenticated and third-party cookie/storage inventory before approval. The
 existing public privacy.html remains draft and must be corrected and reviewed
 before activation; do not claim that the website sets no cookies.
 

@@ -21,21 +21,20 @@
 
 <p>WeFix uses cookies and browser storage to provide requested services. We do not use advertising cookies. Section 1 describes the draft necessary-cookie inventory. Optional analytics are not currently active on the independent website; section 2 describes the proposed consent-based approach. This page adds detail to section 6 of the <a href="privacy.html">Privacy policy</a>.</p>
 
-<h2>1. Necessary cookies (draft inventory)</h2>
-<p>The legacy photo tool and independent website use different sign-in systems. Confirm the exact cookies, purposes, attributes and durations for each service before publishing this inventory.</p>
+<h2>1. Necessary cookies on wefix.pics (draft inventory)</h2>
+<p>The independent website uses Better Auth for sign-in. These cookies support account access and security, not analytics.</p>
 <table>
 <tr><th>Name</th><th>What it does</th><th>How long</th></tr>
-<tr><td><code>mai_session</code></td><td>Keeps you signed in and protects what you do in your account. Without it you cannot use your account.</td><td>Up to 30 days, or until you sign out</td></tr>
-<tr><td><code>mai_oauth</code></td><td>Links the sign-in page of a provider you chose (such as Google) back to your browser while you sign in.</td><td>10 minutes</td></tr>
-<tr><td><code>mai_wefix</code></td><td>During private testing only: remembers that you entered the testing password.</td><td>30 days</td></tr>
+<tr><td><code>__Secure-wefix.state</code></td><td>Protects the Google sign-in request and links the response to your browser.</td><td>5 minutes</td></tr>
+<tr><td><code>__Secure-wefix.session_token</code> (expected; verify at completed sign-in)</td><td>Keeps you signed in to your account.</td><td>Configured session lifetime: 7 days, renewed on activity according to the session policy, or until revoked.</td></tr>
 </table>
-<p>These cookies are sent only to our own servers, cannot be read by scripts on the page, and are sent only over secure connections.</p>
+<p>The OAuth state cookie has been observed in a disposable production-image test. Account cookies are configured for secure connections, HttpOnly access, SameSite=Lax and host-only scope. Confirm the full sign-in, session renewal and sign-out inventory before launch. The incumbent photo tool on a different origin uses its own cookies and requires separate inventory and disclosure; the above table does not describe that tool.</p>
 
 <h2>2. Analytics, only if you agree</h2>
 <p>If optional analytics are approved and enabled on wefix.pics, we will ask for your choice before loading Google Analytics. The proposed preference cookie, <code>__Host-wefix_analytics_v1</code>, remembers only "accepted" or "rejected" for 180 days. If you accept, Google Analytics may set cookies such as <code>_ga</code> and <code>_ga_…</code>. Their exact names, purposes and expiry must be confirmed before activation. You can change your choice through Cookie settings on this page, the landing page or the <a href="privacy.html">Privacy policy</a> page. Withdrawal stops new application events and attempts to remove the known analytics cookies; if your browser blocks preference changes, we will tell you. Rejecting analytics does not stop you using WeFix. {{ANALYTICS_NOTE}}</p>
 
 <h2>3. Browser storage</h2>
-<p>The WeFix app keeps small notes in your browser's storage while you use it, for example a note that a job or a payment is being submitted, so that if your connection drops it can check what happened instead of charging you twice. These notes hold no photos, are not used to track you, and are cleared once they are no longer needed.</p>
+<p>The independent website uses browser session storage for checkout recovery. It retains the purchase attempt and its recovery identifiers so that, if your connection drops, it can check the existing purchase rather than start another charge. The storage key is scoped to the payment account, mode and customer scope. This information is not used for analytics or advertising. Review the actual checkout cleanup and Stripe storage before launch; the separate photo tool's storage requires its own inventory.</p>
 
 <h2>4. Other sites</h2>
 <p>When you buy credits you pay on Stripe's secure page, which sets its own cookies to take the payment and prevent fraud. If you sign in with a provider such as Google, Microsoft or Apple, it sets its own cookies on its own pages. Their cookie and privacy policies apply there (for Stripe: stripe.com/cookie-settings).</p>
