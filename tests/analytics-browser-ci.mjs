@@ -66,6 +66,10 @@ try{
   assert.equal(requests,1);
   assert.deepEqual(await events(page),["gtm.js","wefix_page_view"]);
   assert.equal(await page.evaluate(()=>window.dataLayer.filter(x=>x.event==="wefix_page_view")[0].page_location),origin+"/");
+  // Ordinary in-page navigation must preserve the eligible landing funnel.
+  await page.locator('a[href="#waitlist"]').first().click();
+  await page.waitForFunction(()=>location.hash==="#waitlist");
+  assert.equal(requests,1);
   // Actual waitlist code: failed responses never emit a conversion.
   await page.locator("#wl-email").fill("analytics@example.invalid");
   await page.locator("#waitlist-form input[name=consent]").check();
@@ -100,6 +104,32 @@ try{
     assert.deepEqual(await events(page),[]);
   }
   assert.equal(requests,2);
+  // A fragment change on an already loaded document must unload the runtime.
+  await page.goto(origin+"/");
+  await waitLoaded(page);
+  assert.equal(requests,3);
+  await page.evaluate(()=>{location.hash="private-fragment";});
+  await page.waitForFunction(()=>location.hash==="#private-fragment"&&!window.__mockGtmLoaded);
+  assert.equal(requests,3);
+  assert.equal(await page.locator("#wefix-gtm").count(),0);
+  // Simulate a browser that can read a stale grant but refuses all writes.
+  await page.goto(origin+"/");
+  await waitLoaded(page);
+  assert.equal(requests,4);
+  const blockedPrefs=await context.newPage();
+  await blockedPrefs.goto(origin+"/privacy.html");
+  await blockedPrefs.evaluate(()=>{
+    const snapshot=document.cookie;
+    Object.defineProperty(document,"cookie",{get:()=>snapshot,set:()=>{throw new Error("blocked cookie writes");}});
+  });
+  await blockedPrefs.getByRole("button",{name:"Cookie settings",exact:true}).click();
+  await blockedPrefs.getByRole("button",{name:"Reject analytics",exact:true}).click();
+  await blockedPrefs.waitForFunction(()=>document.querySelector("[data-consent-status]").textContent.includes("still reports an accepted preference"));
+  await page.waitForFunction(()=>window.dataLayer?.some(x=>x.event==="wefix_consent_withdrawn"));
+  assert.equal(await page.evaluate(()=>window.wefixAnalytics.track("waitlist_joined")),false);
+  assert.equal((await context.cookies()).find(c=>c.name==="__Host-wefix_analytics_v1")?.value,"accepted");
+  assert.equal(requests,4);
+  await blockedPrefs.close();
   assert.deepEqual(unexpected,[]);
   console.log("WEFIX_ANALYTICS_BROWSER_ACCEPTANCE=PASS");
 }finally{await context.close();await browser.close();}

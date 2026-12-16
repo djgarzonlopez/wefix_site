@@ -114,7 +114,7 @@ missing security headers is not proof of the dynamic release.
 - Use isolated test property/container and browser network acceptance
   before live publication. Verify no pre-consent or rejected requests,
   consent withdrawal (including active and background tabs, blocked cookie
-  storage, pending requests), no URL/PII leakage, correct page/CTA/waitlist
+  storage, pending requests), no URL/PII leakage (including arbitrary fragments), correct page/CTA/waitlist
   events, no advertising or test revenue. Test keyboard/mobile settings.
   No temporary production CSP widening or unreviewed debug deployment.
 - Publish only the approved WeFix version with an authorised publisher.

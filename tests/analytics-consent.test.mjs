@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {analyticsPage,analyticsCsp,renderAnalytics,consentChoice,websiteCsp} from "../server/analytics.mjs";
-import {readPreference,preferenceCookie,preferenceName,consentState,cleanLanding,startContainer,clearAnalyticsCookies} from "../js/analytics-consent.js";
+import {readPreference,preferenceCookie,preferenceName,consentState,cleanLanding,startContainer,clearAnalyticsCookies,browserPreference} from "../js/analytics-consent.js";
 const id="GTM-KP4VPD6Z", opts={approved:true,production:true,id};
 const accept=preferenceName+"=accepted",reject=preferenceName+"=rejected";
 test("policy and route gate preserve disabled HTML and strict CSP",()=>{
@@ -71,4 +71,25 @@ test("privacy settings never expand CSP, even with accepted consent",()=>{
   const denied=analyticsPage({...opts,approved:false,path:"/privacy.html"},accept);
   assert.equal(denied.preferences,false);
   assert.equal(renderAnalytics("<body>policy</body>",denied),"<body>policy</body>");
+});
+
+test("public section anchors are safe; arbitrary fragments and queries are not",()=>{
+  for(const anchor of ["","#main","#top","#what","#examples","#how","#pricing","#waitlist","#faq"]){
+    const f=fixture(accept,"https://wefix.pics/"+anchor);
+    assert.equal(cleanLanding(f.win.location),true);
+    assert.equal(startContainer({...f,id,load:true}),true);
+    assert.deepEqual(f.win.dataLayer.find(x=>x.event==="wefix_page_view"),{event:"wefix_page_view",page_location:"https://wefix.pics/",page_referrer:""});
+  }
+  for(const url of ["https://wefix.pics/#waitlist?private","https://wefix.pics/#%77aitlist","https://wefix.pics/#private","https://wefix.pics/?x=1#waitlist"])assert.equal(cleanLanding(new URL(url)),false);
+});
+test("blocked cookie reads and writes fail closed without throwing",()=>{
+  const unreadable={get cookie(){throw new Error("blocked")}};
+  assert.equal(browserPreference(unreadable),"");
+  assert.equal(clearAnalyticsCookies(unreadable),false);
+  const readonly={get cookie(){return "_ga=1; "+accept},set cookie(v){throw new Error("blocked")}};
+  assert.equal(clearAnalyticsCookies(readonly),false);
+  const f=fixture();
+  Object.defineProperty(f.doc,"cookie",{get(){throw new Error("blocked")}});
+  assert.equal(startContainer({...f,id,load:true}),false);
+  assert.equal(f.scripts.length,0);
 });
