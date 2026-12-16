@@ -3,21 +3,44 @@ import {createHmac,timingSafeEqual} from "node:crypto";
 export const API_VERSION="2026-06-24.dahlia";
 export const STRIPE_JS="https://js.stripe.com/dahlia/stripe.js";
 const fail=()=>Object.assign(new Error("Payment service unavailable"),{status:503});
+const matches=(pattern,value,max=512)=>typeof value==="string"&&value.length<=max&&pattern.test(value);
+const MAX_STRIPE_RESPONSE=4*1024*1024;
+async function boundedResponse(response){
+  if(!response?.ok||!response.body){if(response?.body)await response.body.cancel().catch(()=>{});throw fail();}
+  const reader=response.body.getReader(),chunks=[];let bytes=0,complete=false;
+  try{
+    const declared=response.headers.get("content-length");
+    if(declared!==null&&(!/^[0-9]+$/.test(declared)||Number(declared)>MAX_STRIPE_RESPONSE))throw fail();
+    while(true){
+      const {value,done}=await reader.read();
+      if(done){complete=true;break;}
+      if(!(value instanceof Uint8Array)||bytes+value.byteLength>MAX_STRIPE_RESPONSE)throw fail();
+      bytes+=value.byteLength;chunks.push(value);
+    }
+    const parsed=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks,bytes)));
+    if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))throw fail();
+    return parsed;
+  }finally{
+    if(!complete)await reader.cancel().catch(()=>{});
+    reader.releaseLock();
+  }
+}
 export function paymentConfig(env=process.env){
   const mode=env.STRIPE_MODE;
-  if(!["test","live"].includes(mode)||!new RegExp("^(sk|rk)_"+mode+"_[A-Za-z0-9]+$").test(env.STRIPE_SECRET_KEY||"")||
-     !new RegExp("^pk_"+mode+"_[A-Za-z0-9]+$").test(env.STRIPE_PUBLISHABLE_KEY||"")||
-     !/^whsec_[A-Za-z0-9]+$/.test(env.STRIPE_WEBHOOK_SECRET||"")||!/^acct_[A-Za-z0-9]+$/.test(env.STRIPE_ACCOUNT_ID||""))
+  if(!["test","live"].includes(mode)||!matches(new RegExp("^(sk|rk)_"+mode+"_[A-Za-z0-9]+$"),env.STRIPE_SECRET_KEY)||
+     !matches(new RegExp("^pk_"+mode+"_[A-Za-z0-9]+$"),env.STRIPE_PUBLISHABLE_KEY)||
+     !matches(/^whsec_[A-Za-z0-9]+$/,env.STRIPE_WEBHOOK_SECRET)||!matches(/^acct_[A-Za-z0-9]+$/,env.STRIPE_ACCOUNT_ID,255))
     throw fail();
   let packages;
-  try{packages=JSON.parse(env.WEFIX_CREDIT_PACKAGES||"[]");}catch{throw fail();}
+  if(typeof env.WEFIX_CREDIT_PACKAGES!=="string"||Buffer.byteLength(env.WEFIX_CREDIT_PACKAGES)>8192)throw fail();
+  try{packages=JSON.parse(env.WEFIX_CREDIT_PACKAGES);}catch{throw fail();}
   if(!Array.isArray(packages)||packages.length<1||packages.length>20)throw fail();
   const ids=new Set(),prices=new Set();
   for(const p of packages){
-    if(!p||Object.keys(p).sort().join(",")!=="amount,credits,currency,id,price"||
-      !/^[a-z][a-z0-9_-]{0,39}$/.test(p.id)||!/^price_[A-Za-z0-9]+$/.test(p.price)||
+    if(!p||typeof p!=="object"||Array.isArray(p)||Object.keys(p).sort().join(",")!=="amount,credits,currency,id,price"||
+      !matches(/^[a-z][a-z0-9_-]{0,39}$/,p.id,40)||!matches(/^price_[A-Za-z0-9]+$/,p.price,255)||
       !Number.isSafeInteger(p.credits)||p.credits<1||p.credits>100000||
-      !Number.isSafeInteger(p.amount)||p.amount<1||p.amount>99999999||! /^[a-z]{3}$/.test(p.currency)||
+      !Number.isSafeInteger(p.amount)||p.amount<1||p.amount>99999999||!["eur","usd","gbp","cad","aud"].includes(p.currency)||
       ids.has(p.id)||prices.has(p.price))throw fail();
     ids.add(p.id);prices.add(p.price);
   }
@@ -33,8 +56,7 @@ export function stripeClient(config,fetchImpl=fetch){
         authorization:"Bearer "+config.secret,"Stripe-Version":API_VERSION,
         ...(method==="POST"?{"content-type":"application/x-www-form-urlencoded"}:{}),
         ...(key?{"Idempotency-Key":key}:{})},...(method==="POST"?{body}:{})});
-      if(!response.ok)throw fail();
-      return await response.json();
+      return await boundedResponse(response);
     }catch{throw fail();}
   }
   async function account(){const a=await request("/account");if(a.id!==config.account)throw fail();}
@@ -75,14 +97,16 @@ export function verifyEvent(raw,header,secret,now=Math.floor(Date.now()/1000)){
   const digest=createHmac("sha256",secret).update(timestamp+".").update(raw).digest();
   if(!parts.some(x=>/^v1=[a-f0-9]{64}$/.test(x)&&timingSafeEqual(digest,Buffer.from(x.slice(3),"hex"))))throw invalid();
   let event;try{event=JSON.parse(raw.toString("utf8"));}catch{throw invalid();}
-  if(!event||!/^evt_[A-Za-z0-9]+$/.test(event.id)||typeof event.type!=="string"||
-    typeof event.livemode!=="boolean"||!event.data?.object)throw invalid();
+  if(!event||typeof event!=="object"||Array.isArray(event)||!matches(/^evt_[A-Za-z0-9]+$/,event.id,255)||
+    !matches(/^[a-z][a-z0-9_.]*$/,event.type,128)||typeof event.livemode!=="boolean"||
+    !event.data?.object||typeof event.data.object!=="object"||Array.isArray(event.data.object))throw invalid();
   return event;
 }
 export function paidSession(p,s,items,mode){
-  return s?.id===p.session_id&&s.mode==="payment"&&s.status==="complete"&&s.payment_status==="paid"&&
+  if(!["test","live"].includes(mode)||!p||!s||!items||!Array.isArray(items.data)||items.data.length!==1)return false;
+  const item=items.data[0];
+  return s.id===p.session_id&&matches(new RegExp("^cs_"+mode+"_[A-Za-z0-9]+$"),s.id,255)&&s.mode==="payment"&&s.status==="complete"&&s.payment_status==="paid"&&
     (!p.stripe_customer_id||s.customer===p.stripe_customer_id)&&s.livemode===(mode==="live")&&s.client_reference_id===p.id&&s.metadata?.wefix_purchase_id===p.id&&
-    s.amount_total===p.amount&&s.currency===p.currency&&/^pi_[A-Za-z0-9]+$/.test(s.payment_intent||"")&&
-    items?.has_more===false&&items.data?.length===1&&items.data[0].quantity===1&&
-    items.data[0].price?.id===p.price_id&&items.data[0].amount_total===p.amount;
+    s.amount_total===p.amount&&s.currency===p.currency&&matches(/^pi_[A-Za-z0-9]+$/,s.payment_intent,255)&&
+    items.has_more===false&&!!item&&item.quantity===1&&item.price?.id===p.price_id&&item.amount_total===p.amount;
 }
