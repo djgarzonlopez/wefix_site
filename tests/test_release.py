@@ -1,6 +1,9 @@
 import importlib.util
 import pathlib
 import unittest
+import json
+import subprocess
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("wefix_release", ROOT/"deploy/website/release.py")
@@ -62,6 +65,25 @@ class ReleaseContract(unittest.TestCase):
         for value in ("wrong", "GTM-A\nBAD=1", "GTM-<script>"):
             with self.assertRaises(release.Hold):
                 release.validate_config({**fixture(), "GTM_CONTAINER_ID": value})
+
+    def test_wire_compatibility_and_optional_gtm(self):
+        for value in (None, "", "GTM-KP4VPD6Z"):
+            with self.subTest(value=value):
+                env = fixture()
+                if value is not None:
+                    env["GTM_CONTAINER_ID"] = value
+                env.update(RELEASE_TAG="v1.0.0", RELEASE_SHA="a"*40,
+                           WEFIX_IMAGE=release.REPOSITORY+"@sha256:"+"b"*64,
+                           REGISTRY_USER="github-actions[bot]", REGISTRY_TOKEN="x"*64)
+                result = subprocess.run([sys.executable, "-I", str(ROOT/"deploy/website/release.py"), "--emit"],
+                                        cwd=ROOT, env=env, capture_output=True, check=True)
+                payload = json.loads(result.stdout)
+                self.assertEqual(set(payload["config"]), set(fixture()) | ({"GTM_CONTAINER_ID"} if value else set()))
+                release.validate_payload(payload)
+                rendered = release.render_config(payload["config"])
+                self.assertIn("GTM_CONTAINER_ID="+(value or "")+"\n", rendered["website.env"])
+                self.assertNotIn("GTM_CONTAINER_ID", rendered["logs.env"])
+                self.assertNotIn("GTM_CONTAINER_ID", rendered["observability.env"])
 
     def test_bad_values_are_rejected_without_echoing_secrets(self):
         for k,v in [

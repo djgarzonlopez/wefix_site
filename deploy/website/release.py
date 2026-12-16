@@ -204,10 +204,19 @@ def render_config(c):
     return {"website.env": env(WEBSITE)+db, "observability.env": env(METRICS), "logs.env": env(LOGS)}
 
 
+def runtime_config(environ):
+    # A blank optional GTM value needs no wire key. The legacy receiver
+    # accepts its original inventory; the new receiver renders an empty ID.
+    config = {k: environ.get(k, "") for k in KEYS}
+    if config["GTM_CONTAINER_ID"] == "":
+        del config["GTM_CONTAINER_ID"]
+    return config
+
+
 def emit():
     r = dict(tag=os.environ.get("RELEASE_TAG", ""), sha=os.environ.get("RELEASE_SHA", ""),
              image=os.environ.get("WEFIX_IMAGE", ""))
-    payload = dict(release=r, config={k: os.environ.get(k, "") for k in KEYS},
+    payload = dict(release=r, config=runtime_config(os.environ),
                    files={p: Path(p).read_text(encoding="utf-8") for p in BUNDLE},
                    registry=dict(user=os.environ.get("REGISTRY_USER", ""), token=os.environ.get("REGISTRY_TOKEN", "")))
     validate_payload(payload)

@@ -171,3 +171,15 @@ See [migration parity](migration-parity.md) for the incumbent landing-page contr
 ## Stripe on the first website release
 
 The existing protected `production` environment supplies STRIPE_MODE, STRIPE_ACCOUNT_ID, STRIPE_PUBLISHABLE_KEY, WEFIX_CREDIT_PACKAGES as variables and STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET as secrets. The enrolled root receiver must be the reviewed version supporting this expanded exact inventory; do not install the older receiver. The first release accepts only the WeFix test account. The same website mounts billing and starts reconciliation; test credit receipts are stored locally, never granted to the incumbent processing service. Live payment admission and the native processing cutover require separate review and deployment credential inventory updates. The current incumbent photo tool remains unchanged. Use `/billing/checkout` for authenticated UAT, `/billing/history` for history, and `https://wefix.pics/api/stripe/webhook` for account-only snapshot events pinned to 2026-06-24.dahlia. Register the webhook in test mode and place its signing secret in the protected environment before deploying. Public DNS/edge and actual signed event delivery still require acceptance.
+
+Follow the [Stripe test-mode acceptance runbook](stripe-sandbox-uat.md) for the read-only catalogue and purchase evidence commands, two-user browser acceptance, verified test webhook delivery and Grafana admission. All billing alerts stay paused until that operational acceptance; passing CI or private readiness alone is not payment acceptance.
+
+## WeFix analytics runtime configuration (FIX-55)
+
+The protected production variable GTM_CONTAINER_ID is optional. With no ID,
+the sender retains the original Stripe-capable payload inventory. Before
+sending a nonempty ID, verify the enrolled root receiver supports that key;
+install only the reviewed replacement via the trusted operator channel.
+See [analytics activation and receiver upgrade](analytics-activation-runbook.md)
+for the one-time maintenance procedure, policy gate, acceptance and rollback.
+No analytics deployment bypasses the existing tagged-release controls.

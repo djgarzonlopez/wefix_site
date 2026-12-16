@@ -14,21 +14,29 @@ export function preferenceCookie(choice) {
   if(!["accepted","rejected"].includes(choice))throw new Error("Invalid consent choice");
   return preferenceName+"="+choice+"; Path=/; Max-Age="+preferenceSeconds+"; Secure; SameSite=Lax";
 }
+// The original marketing navigation uses these exact public section anchors.
+const publicAnchors=new Set(["","#main","#top","#what","#examples","#how","#pricing","#waitlist","#faq"]);
+export function browserPreference(doc) {
+  try{return readPreference(doc.cookie);}catch{return "";}
+}
+function writeCookie(doc,value) {
+  try{doc.cookie=value;return true;}catch{return false;}
+}
 export function cleanLanding(location) {
   return location.protocol==="https:"&&location.hostname==="wefix.pics"&&
     ["","443"].includes(location.port)&&["/","/index.html"].includes(location.pathname)&&
-    !location.search&&!location.hash;
+    !location.search&&publicAnchors.has(location.hash);
 }
 export function consentState(accepted) {
   return {analytics_storage:accepted?"granted":"denied",ad_storage:"denied",ad_user_data:"denied",ad_personalization:"denied"};
 }
 export function startContainer({win,doc,id,load}) {
   if(!load||!/^GTM-[A-Z0-9]{4,20}$/.test(id)||!cleanLanding(win.location)||
-      readPreference(doc.cookie)!=="accepted"||doc.getElementById("wefix-gtm"))return false;
+      browserPreference(doc)!=="accepted"||doc.getElementById("wefix-gtm"))return false;
   win.dataLayer=win.dataLayer||[];
   function gtag(){win.dataLayer.push(arguments);}
   gtag("consent","default",consentState(false));
-  gtag("consent","update",consentState(true));
+  // Only the reviewed native GTM Consent Initialization tag can grant\n  // analytics_storage from the current cookie; never queue a stale grant.
   win.dataLayer.push({"gtm.start":Date.now(),event:"gtm.js"});
   // Configure GTM to use these explicit values, not the browser URL/referrer.
   win.dataLayer.push({event:"wefix_page_view",page_location:"https://wefix.pics/",page_referrer:""});
@@ -39,60 +47,110 @@ export function startContainer({win,doc,id,load}) {
   return true;
 }
 export function clearAnalyticsCookies(doc) {
-  for(const entry of doc.cookie.split(";")){
+  let cookie;
+  try{cookie=doc.cookie;}catch{return false;}
+  let cleared=true;
+  for(const entry of cookie.split(";")){
     const key=entry.trim().split("=")[0];
     if(!/^_ga(?:_[A-Za-z0-9]+)?$/.test(key))continue;
-    doc.cookie=key+"=; Max-Age=0; Path=/; Secure; SameSite=Lax";
-    doc.cookie=key+"=; Max-Age=0; Path=/; Domain=wefix.pics; Secure; SameSite=Lax";
+    const host=writeCookie(doc,key+"=; Max-Age=0; Path=/; Secure; SameSite=Lax");
+    const domain=writeCookie(doc,key+"=; Max-Age=0; Path=/; Domain=wefix.pics; Secure; SameSite=Lax");
+    cleared=cleared&&host&&domain;
   }
+  return cleared;
 }
-function init(win,doc) {
+export function init(win,doc) {
   const panel=doc.getElementById("analytics-consent");
   if(!panel)return;
   const settings=panel.querySelector(".analytics-settings"),options=panel.querySelector("#analytics-options");
   const status=panel.querySelector("[data-consent-status]");
   const show=visible=>{options.hidden=!visible;settings.setAttribute("aria-expanded",String(visible));};
-  const initial=readPreference(doc.cookie);
+  const initial=browserPreference(doc);
   show(!initial);
   let active=startContainer({win,doc,id:panel.dataset.container,load:panel.dataset.load==="yes"});
-  const analytics=createAnalytics({target:win,hasConsent:()=>readPreference(doc.cookie)==="accepted",isActive:()=>active&&cleanLanding(win.location)});
-  // Only exposes the allowlisted event interface, no arbitrary dataLayer payload.
+  let withdrawalUnpersisted=false;
+  const analytics=createAnalytics({target:win,hasConsent:()=>browserPreference(doc)==="accepted",isActive:()=>active&&!withdrawalUnpersisted&&cleanLanding(win.location)});
   win.wefixAnalytics=analytics;
   bindLandingAnalytics(doc,analytics);
   settings.addEventListener("click",()=>show(options.hidden));
   const stop=()=>{
     if(active){
       active=false;
-      // The reload removes the Google runtime and restores the restrictive CSP.
-      // No new application events are permitted while the document unloads.
-      function gtag(){win.dataLayer.push(arguments);}
-      gtag("consent","update",consentState(false));
+      // Stop application events before signalling the third-party runtime.
+      // A third-party exception must not prevent preference persistence.
+      try{
+        function gtag(){win.dataLayer.push(arguments);}
+        gtag("consent","update",consentState(false));
+        win.dataLayer.push({event:"wefix_consent_withdrawn"});
+      }catch{}
     }
     clearAnalyticsCookies(doc);
   };
+  const failedWithdrawal=()=>{
+    withdrawalUnpersisted=true;
+    stop();
+    show(true);
+    status.textContent="Analytics is stopped in this tab, but your browser still reports an accepted preference. Please allow cookie changes and reject analytics again.";
+  };
   const reconcile=()=>{
-    const choice=readPreference(doc.cookie);
+    const choice=browserPreference(doc);
+    if(active&&!cleanLanding(win.location)){
+      // A same-document URL change does not unload an existing tag runtime.
+      // Remove it by navigating under the normal request/loader guards.
+      stop();
+      win.location.reload();
+      return;
+    }
+    if(withdrawalUnpersisted&&choice==="accepted")return;
     if(choice!==initial){
       if(choice!=="accepted")stop();
       win.location.reload();
     }
   };
-  // Cross-tab changes are reconciled on focus/visibility; broadcast is best effort.
+  // Explicit withdrawal is propagated even if saving/deleting the cookie
+  // failed. Do not reload another tab into a stale accepted preference.
   let channel;
-  try{channel=new win.BroadcastChannel("wefix-analytics-v1");channel.onmessage=reconcile;}catch{}
+  try{
+    channel=new win.BroadcastChannel("wefix-analytics-v1");
+    channel.onmessage=event=>{
+      if(event.data==="withdrawn"&&browserPreference(doc)==="accepted"){
+        failedWithdrawal();
+        return;
+      }
+      if(event.data==="withdrawn"||event.data==="changed")reconcile();
+    };
+  }catch{}
   win.addEventListener("focus",reconcile);
   doc.addEventListener("visibilitychange",()=>{if(!doc.hidden)reconcile();});
   win.addEventListener("pageshow",reconcile);
+  win.addEventListener("hashchange",reconcile);
+  win.addEventListener("popstate",reconcile);
+  if(active)win.setInterval(reconcile,5000);
   for(const button of panel.querySelectorAll("[data-choice]")){
     button.addEventListener("click",()=>{
       const choice=button.dataset.choice;
-      doc.cookie=preferenceCookie(choice);
+      if(choice!=="accepted"&&choice!=="rejected")return;
       if(choice==="rejected")stop();
-      if(readPreference(doc.cookie)!==choice){
-        status.textContent="Your preference could not be saved. Analytics will not be enabled on this page.";
-        if(active)stop();
+      const written=writeCookie(doc,preferenceCookie(choice));
+      if(choice==="rejected"&&browserPreference(doc)!=="rejected"){
+        writeCookie(doc,preferenceName+"=; Path=/; Max-Age=0; Secure; SameSite=Lax");
+      }
+      const saved=browserPreference(doc);
+      if(choice==="rejected")channel?.postMessage("withdrawn");
+      if(!written||saved!==choice){
+        if(choice==="rejected"&&saved==="accepted"){
+          failedWithdrawal();
+          return;
+        }
+        stop();
+        show(true);
+        status.textContent="Your preference could not be saved. Analytics is stopped on this page. Please check your browser's cookie settings.";
+        if(saved!==initial)channel?.postMessage("changed");
+        // When deletion succeeded, reload under denied CSP.
+        if(choice==="rejected"&&saved!=="accepted"&&initial==="accepted")win.location.reload();
         return;
       }
+      withdrawalUnpersisted=false;
       channel?.postMessage("changed");
       if(choice!==initial||(!active&&choice==="accepted"&&cleanLanding(win.location)))win.location.reload();
       else show(false);

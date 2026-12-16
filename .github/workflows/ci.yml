@@ -53,7 +53,7 @@ jobs:
       - name: PostgreSQL commerce acceptance
         env:
           WEFIX_COMMERCE_CI_DATABASE: postgresql://wefix:wefix@localhost:5432/wefix
-        run: node --test tests/commerce-postgres-ci.mjs
+        run: node --test tests/commerce-postgres-ci.mjs tests/stripe-event-postgres-ci.mjs
       - run: python3 -m unittest discover -s tests -p 'test_log*.py'
       - run: docker run --rm -v "$PWD/deploy/observability/config.alloy:/etc/alloy/config.alloy:ro" grafana/alloy:v1.16.1 validate /etc/alloy/config.alloy
       - run: sh -n deploy/observability/activate.sh
@@ -94,6 +94,8 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/wefix-browser" --no-save --ignore-scripts --no-audit --no-fund playwright@1.58.2
           node "$RUNNER_TEMP/wefix-browser/node_modules/playwright/cli.js" install --with-deps chromium
           echo "WEFIX_BROWSER_PACKAGE=$RUNNER_TEMP/wefix-browser/package.json" >> "$GITHUB_ENV"
+      - name: Isolated analytics browser acceptance
+        run: node tests/analytics-browser-ci.mjs
       - name: Build and exercise final production image
         shell: bash
         run: |

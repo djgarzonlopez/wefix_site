@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {analyticsPage,analyticsCsp,renderAnalytics,consentChoice} from "../server/analytics.mjs";
-import {readPreference,preferenceCookie,preferenceName,consentState,cleanLanding,startContainer,clearAnalyticsCookies} from "../js/analytics-consent.js";
+import {analyticsPage,analyticsCsp,renderAnalytics,consentChoice,websiteCsp} from "../server/analytics.mjs";
+import {readPreference,preferenceCookie,preferenceName,consentState,cleanLanding,startContainer,clearAnalyticsCookies,browserPreference} from "../js/analytics-consent.js";
 const id="GTM-KP4VPD6Z", opts={approved:true,production:true,id};
 const accept=preferenceName+"=accepted",reject=preferenceName+"=rejected";
 test("policy and route gate preserve disabled HTML and strict CSP",()=>{
@@ -50,10 +50,46 @@ test("loader initializes consent before GTM and only once",()=>{
   assert.equal(f.scripts.length,1);
   assert.equal(f.scripts[0].src,"https://www.googletagmanager.com/gtm.js?id="+id);
   assert.deepEqual(Array.from(f.win.dataLayer[0]),["consent","default",consentState(false)]);
-  assert.deepEqual(Array.from(f.win.dataLayer[1]),["consent","update",consentState(true)]);
-  assert.deepEqual(f.win.dataLayer[3],{event:"wefix_page_view",page_location:"https://wefix.pics/",page_referrer:""});
+  assert.equal(f.win.dataLayer[1].event,"gtm.js");
+  assert.equal(f.win.dataLayer.length,3);
+  assert.deepEqual(f.win.dataLayer[2],{event:"wefix_page_view",page_location:"https://wefix.pics/",page_referrer:""});
 });
 test("withdrawal deletes only known GA cookie names",()=>{
   const writes=[];const doc={get cookie(){return "_ga=1; _ga_ABC=2; auth=3; "+accept},set cookie(v){writes.push(v)}};
   clearAnalyticsCookies(doc);assert.equal(writes.length,4);assert(writes.every(v=>/^_ga(?:_ABC)?=; Max-Age=0;/.test(v)));
+});
+
+test("privacy settings never expand CSP, even with accepted consent",()=>{
+  for(const cookie of ["",accept,reject]){
+    const page=analyticsPage({...opts,path:"/privacy.html"},cookie);
+    assert.equal(page.preferences,true);
+    assert.equal(page.containerId,"");
+    assert.equal(page.load,false);
+    assert.match(renderAnalytics("<body>policy</body>",page),/Cookie settings/);
+    assert(!websiteCsp("/privacy.html",page).includes("google"));
+  }
+  const denied=analyticsPage({...opts,approved:false,path:"/privacy.html"},accept);
+  assert.equal(denied.preferences,false);
+  assert.equal(renderAnalytics("<body>policy</body>",denied),"<body>policy</body>");
+});
+
+test("public section anchors are safe; arbitrary fragments and queries are not",()=>{
+  for(const anchor of ["","#main","#top","#what","#examples","#how","#pricing","#waitlist","#faq"]){
+    const f=fixture(accept,"https://wefix.pics/"+anchor);
+    assert.equal(cleanLanding(f.win.location),true);
+    assert.equal(startContainer({...f,id,load:true}),true);
+    assert.deepEqual(f.win.dataLayer.find(x=>x.event==="wefix_page_view"),{event:"wefix_page_view",page_location:"https://wefix.pics/",page_referrer:""});
+  }
+  for(const url of ["https://wefix.pics/#waitlist?private","https://wefix.pics/#%77aitlist","https://wefix.pics/#private","https://wefix.pics/?x=1#waitlist"])assert.equal(cleanLanding(new URL(url)),false);
+});
+test("blocked cookie reads and writes fail closed without throwing",()=>{
+  const unreadable={get cookie(){throw new Error("blocked")}};
+  assert.equal(browserPreference(unreadable),"");
+  assert.equal(clearAnalyticsCookies(unreadable),false);
+  const readonly={get cookie(){return "_ga=1; "+accept},set cookie(v){throw new Error("blocked")}};
+  assert.equal(clearAnalyticsCookies(readonly),false);
+  const f=fixture();
+  Object.defineProperty(f.doc,"cookie",{get(){throw new Error("blocked")}});
+  assert.equal(startContainer({...f,id,load:true}),false);
+  assert.equal(f.scripts.length,0);
 });
