@@ -46,14 +46,14 @@ the receiver, and no broad SSH access for analytics.
    OLD to the approved installed receiver SHA-256 and NEW to the reviewed
    replacement receiver SHA-256. Run the read-only preflight:
 
-       /usr/bin/python3 -I "$STAGE/upgrade-receiver.py" \\
+       /usr/bin/python3 -I "$STAGE/upgrade-receiver.py" \
          --candidate "$STAGE/release.py" --expected-old "$OLD" --expected-new "$NEW"
 
    Expect WEFIX_RECEIVER_PREFLIGHT=PASS or WEFIX_RECEIVER_ALREADY_CURRENT.
    On HOLD, investigate; do not bypass the guard.
 5. After reviewing the preflight, repeat with --apply:
 
-       /usr/bin/python3 -I "$STAGE/upgrade-receiver.py" \\
+       /usr/bin/python3 -I "$STAGE/upgrade-receiver.py" \
          --candidate "$STAGE/release.py" --expected-old "$OLD" --expected-new "$NEW" --apply
 
    The maintenance utility rechecks the host marker, refuses pending or
