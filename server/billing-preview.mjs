@@ -43,7 +43,7 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   const json=express.json({limit:"4kb",strict:true});
   const route=(fn,operation)=>async(req,res)=>{
     noStore(res);
-    try{const result=await fn(req);if(operation)metrics.observe(operation,"success");res.json(result);}catch(err){if(operation)metrics.observe(operation,"error");const status=[400,401,403,404,409,429].includes(err?.status)?err.status:503;res.status(status).json({error:status===404?"Purchase not found":status===409?"Purchase cannot be resumed. Check your purchase history.":"Payment request could not be completed."});}
+    try{const result=await fn(req);if(operation)metrics.observe(operation,"success");res.json(result);}catch(err){if(operation)metrics.observe(operation,"error");const status=[400,401,403,404,409,429].includes(err?.status)?err.status:503;if(status===429)res.set("Retry-After","60");res.status(status).json({error:status===404?"Purchase not found":status===409?"Purchase cannot be resumed. Check your purchase history.":"Payment request could not be completed."});}
   };
   const exact=(value,keys)=>value&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).sort().join(",")===[...keys].sort().join(",");
   const requireJson=req=>{if(!req.is("application/json"))throw fail(400);};
@@ -68,7 +68,7 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   app.get("/api/billing/purchases/:id/receipt",user,async(req,res)=>{
     noStore(res);
     try{const receipt=await service.receipt(req.params.id,req.user);metrics.observe("receipt","success");res.redirect(303,receipt.url);}
-    catch(err){metrics.observe("receipt","error");res.status([404,409].includes(err?.status)?err.status:503).type("text").send("Receipt unavailable. Return to purchase history and try again.");}
+    catch(err){metrics.observe("receipt","error");if(err?.status===429){res.set("Retry-After","60");return res.status(429).type("text").send("Too many payment requests. Return to purchase history and try again in a minute.");}res.status([404,409].includes(err?.status)?err.status:503).type("text").send("Receipt unavailable. Return to purchase history and try again.");}
   });
   app.post("/api/billing/purchases/:id/refresh",sameOrigin,user,json,route(async req=>{
     requireJson(req);if(!exact(req.body,[]))throw fail(400);

@@ -214,11 +214,14 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
   async function receipt(id,user){
     const p=await owned(id,user);
     if(!["paid","fulfilled"].includes(p.state)||!/^pi_[A-Za-z0-9]+$/.test(p.payment_intent||""))throw error(404);
+    await consumeBudget(pool,user.id);
     await stripe.account();
     const intent=await stripe.paymentIntent(p.payment_intent),charge=intent?.latest_charge;
     if(intent?.id!==p.payment_intent||intent.status!=="succeeded"||intent.livemode!==(config.mode==="live")||
       intent.metadata?.wefix_purchase_id!==p.id||intent.amount_received!==p.amount||intent.currency!==p.currency||
-      !charge||charge.payment_intent!==p.payment_intent||charge.paid!==true||charge.status!=="succeeded"||
+      (p.stripe_customer_id&&intent.customer!==p.stripe_customer_id)||
+      !charge||typeof charge.id!=="string"||charge.id.length>255||!/^ch_[A-Za-z0-9]+$/.test(charge.id)||
+      (p.stripe_customer_id&&charge.customer!=null&&charge.customer!==p.stripe_customer_id)||charge.payment_intent!==p.payment_intent||charge.paid!==true||charge.status!=="succeeded"||
       charge.amount!==p.amount||charge.currency!==p.currency||charge.livemode!==(config.mode==="live"))throw error(409);
     let url;
     try{url=new URL(charge.receipt_url);}catch{throw error(404);}
