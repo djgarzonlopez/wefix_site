@@ -56,6 +56,23 @@ Compare the verified catalogue to the approved fixture list. For each completed 
 
 The command refuses live or foreign accounts and uses only provider reads and a read-only database connection. It prints a bounded JSON record of purchase state, receipt count/match, independent paid proof, binding, risk evidence, observation timestamps and inconsistencies; it never prints provider identifiers, keys or customer details. Exit 0 means evidence was read with no flagged inconsistency, not that every UAT requirement passed. Exit 1 means evidence unavailable, exit 2 means investigate a contradiction or an outstanding risk hold. A local and provider observation are not an atomic snapshot; repeat after reconciliation settles. Do not use the command to repair rows or retry a payment.
 
+### Durable delivery and queue evidence
+
+Use the same authorised running-container command to inspect the local inbox and purchase queues:
+
+~~~bash
+"${compose[@]}" exec -T website node server/billing-acceptance.mjs --queues
+"${compose[@]}" exec -T website node server/billing-acceptance.mjs --event "$STRIPE_EVENT_ID"
+~~~
+
+Set STRIPE_EVENT_ID to the actual event ID from the dedicated test-account Stripe Dashboard delivery record. These two modes use a single read-only PostgreSQL statement each and do not call Stripe. They refuse live and foreign accounts. Neither mode repairs or replays events.
+
+The queue report shows aggregate purchase counts, unbound pending purchases older than the 23-hour safe-create window, overdue risk checks, the ten oldest unresolved purchase references, and the ten oldest pending webhook summaries. Paid age is based on the original verified timestamp; review age reflects last update. A never-started reservation is distinguished from an unresolved remote create. The samples are bounded; counts include every matching row. Exit 0 means the report was read successfully, not that the queues are empty.
+
+For an individual event, admitted=true confirms a matching scoped durable inbox record. processed=true confirms completion of the worker's reconciliation check; it does not prove a charge or credit grant. The report includes attempts, receipt/processing timestamps, and a linked local purchase reference when one is known. A processed event may legitimately have no linked purchase (for example an unrelated account event). For refunds/disputes, riskRecorded indicates a matching durable review receipt. An absent or pending event returns exit 2; recheck after normal reconciliation, and investigate delivery or worker backlog if it remains unresolved. Exit 1 means evidence unavailable. Provider event, Session, Charge, PaymentIntent and Customer IDs are not printed.
+
+Capture delivery evidence and the independent purchase report for the same UAT case. An HTTP 200 from Stripe Dashboard, an inbox processed marker, and a matching paid/fulfilled purchase are three different observations.
+
 ## Browser and provider acceptance
 
 Use two approved Google test identities in separate browser profiles on the admitted canonical origin. Begin at /billing/checkout; /billing/history lists the signed-in user's purchases. Confirm the test-mode notice and exact package/amount before confirming. Verify the effective edge CSP, Stripe.js Dahlia load, embedded Elements UI, no provider secrets in logs and normal Google sign-in. Follow [Stripe's test card guidance](https://docs.stripe.com/testing): use only test card data, a future expiry and a test CVC.
