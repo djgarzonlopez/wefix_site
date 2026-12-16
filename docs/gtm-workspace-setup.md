@@ -98,3 +98,10 @@ and https://support.google.com/analytics/answer/7667196.
 
 The decision proposal is in analytics-policy-proposal.md; it is not
 approved customer-facing legal text.
+
+## Review the real export
+
+Use [offline GTM export review](gtm-export-review.md) on the complete
+unpublished workspace export. Its checks supplement, not replace, manual
+native-template/permissions/destination review and Google UAT. Do not
+publish based solely on a successful structural comparison.
