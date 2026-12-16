@@ -107,7 +107,7 @@ test("purchase history and status expose only customer-safe fields",async()=>{
   const svc=purchases(pool,{},config,null,null,"https://wefix.pics");
   const expected={id,packageId:"small",credits:100,amount:500,currency:"eur",state:"fulfilled",createdAt:row.created_at};
   assert.deepEqual(await svc.status(id,user),expected);
-  assert.deepEqual(await svc.history(user),[expected]);
+  assert.deepEqual(await svc.history(user),{items:[expected],nextCursor:null});
 });
 
 test("pending reconciliation is scoped, leased and recovers a paid session",async()=>{
