@@ -3,7 +3,7 @@
 const checkoutTypes=new Set(["checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.expired"]);
 const riskTypes=new Set(["charge.refunded","refund.created","refund.updated","refund.failed","charge.dispute.created","charge.dispute.updated","charge.dispute.closed","charge.dispute.funds_withdrawn","charge.dispute.funds_reinstated"]);
 const bad=(status=400)=>Object.assign(Error("Stripe event admission failed"),{status});
-const valid=(value,prefix)=>typeof value==="string"&&value.length<=255&&new RegExp("^"+prefix+"_[A-Za-z0-9]+$").test(value);
+const valid=(value,prefix)=>typeof value==="string"&&value.length<=255&&new RegExp("^"+prefix+"_[A-Za-z0-9]+$").exec(value)?.[0]===value;
 
 export function normalizeStripeEvent(event,config){
   if(!["test","live"].includes(config?.mode)||!valid(config.account,"acct")||
@@ -17,14 +17,15 @@ export function normalizeStripeEvent(event,config){
     return {id:event.id,type:event.type,objectId:object.id,chargeId:null,intentId:null};
   }
   const prefix=event.type==="charge.refunded"?"ch":event.type.startsWith("refund.")?"re":"du";
-  const chargeId=event.type==="charge.refunded"?object.id:object.charge;
+  const chargeId=event.type==="charge.refunded"?object.id:object.charge??null;
   const intentId=object.payment_intent??null;
-  if(!valid(object.id,prefix)||!valid(chargeId,"ch")||(intentId!==null&&!valid(intentId,"pi")))throw bad();
+  if(!valid(object.id,prefix)||(chargeId===null?!event.type.startsWith("refund."):!valid(chargeId,"ch"))||
+    (intentId!==null&&!valid(intentId,"pi")))throw bad();
   return {id:event.id,type:event.type,objectId:object.id,chargeId,intentId};
 }
 function eventFromRow(r,config){
   const object={id:r.object_id};
-  if(r.charge_id!==null){object.charge=r.charge_id;object.payment_intent=r.payment_intent;}
+  if(!checkoutTypes.has(r.event_type)){object.charge=r.charge_id;object.payment_intent=r.payment_intent;}
   return {id:r.event_id,type:r.event_type,livemode:config.mode==="live",account:config.account,data:{object}};
 }
 export function stripeEventInbox(pool,config,process,observe=()=>{}){

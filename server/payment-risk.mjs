@@ -1,7 +1,7 @@
 // Provider-authoritative risk checks. No refund, dispute mutation or credit
 // reversal is permitted here. Record only the minimum evidence of a hold.
 const invalid=()=>Object.assign(Error("Payment risk evidence unavailable"),{status:409});
-const providerId=(value,prefix)=>typeof value==="string"&&new RegExp("^"+prefix+"_[A-Za-z0-9]+$").test(value)&&value.length<=255;
+const providerId=(value,prefix)=>typeof value==="string"&&value.length<=255&&new RegExp("^"+prefix+"_[A-Za-z0-9]+$").exec(value)?.[0]===value;
 function first(list){
   if(list?.object!=="list"||!Array.isArray(list.data)||list.data.length>1||typeof list.has_more!=="boolean"||
     (list.has_more&&list.data.length===0)||(list.data.length===1&&(!list.data[0]||typeof list.data[0]!=="object"||Array.isArray(list.data[0]))))throw invalid();
@@ -26,7 +26,7 @@ export async function inspectPaymentRisk(stripe,config,p){
     const [refunds,disputes]=await Promise.all([stripe.refundsForCharge(charge.id),stripe.disputesForCharge(charge.id)]);
     const refund=first(refunds),dispute=first(disputes);
     if(refund){
-      if(!providerId(refund.id,"re")||refund.charge!==charge.id||refund.payment_intent!==p.payment_intent||
+      if(!providerId(refund.id,"re")||refund.charge!==charge.id||(refund.payment_intent!==null&&refund.payment_intent!==p.payment_intent)||
         refund.currency!==p.currency||!Number.isSafeInteger(refund.amount)||refund.amount<=0||refund.amount>p.amount)throw invalid();
       evidence.refundSeen=true;evidence.refundId=refund.id;
     }

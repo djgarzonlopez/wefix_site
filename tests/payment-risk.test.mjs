@@ -61,3 +61,11 @@ test("scheduled scan fences leases and retries errors without clearing prior che
   assert.equal(await riskReconciler({query:async()=>({rows:[]})},stripe(),config)(),false);
   assert.equal(await holdPaymentRisk({query:async()=>({rowCount:0})},p,config,{refundSeen:true,refundMinor:1,disputeSeen:false,refundId:null,disputeId:null},"scheduled"),false);
 });
+
+test("historical refund with a nullable PaymentIntent still holds the exact verified charge",async()=>{
+  const result=await inspectPaymentRisk(stripe({refundsForCharge:async()=>list({...refund,payment_intent:null})}),config,p);
+  assert.equal(result.refundSeen,true);assert.equal(result.refundId,refund.id);
+  for(const reference of ["pi_other",undefined,["pi_fixture"]]){
+    await assert.rejects(inspectPaymentRisk(stripe({refundsForCharge:async()=>list({...refund,payment_intent:reference})}),config,p));
+  }
+});

@@ -224,19 +224,32 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     return {url:url.href};
   }
   async function riskEvent(event){
-    const object=event.data.object,chargeId=event.type==="charge.refunded"?object.id:object.charge;
-    if(typeof chargeId!=="string"||chargeId.length>255||!/^ch_[A-Za-z0-9]+$/.test(chargeId))throw error(400);
-    let intentId=object.payment_intent;
+    const object=event.data.object,refundType=event.type.startsWith("refund.");
+    const valid=(v,prefix)=>typeof v==="string"&&v.length<=255&&new RegExp("^"+prefix+"_[A-Za-z0-9]+$").exec(v)?.[0]===v;
+    let chargeId=event.type==="charge.refunded"?object.id:object.charge??null;
+    let intentId=object.payment_intent??null,refund=null;
+    if((chargeId===null?!refundType:!valid(chargeId,"ch"))||(intentId!==null&&!valid(intentId,"pi")))throw error(400);
     await stripe.account();
-    if(intentId==null){
-      // Some dispute/refund snapshots have a nullable PaymentIntent. Resolve
-      // the exact charge authoritatively instead of losing the risk event.
+    if(refundType&&chargeId===null){
+      // A Refund can lack a Charge and/or PaymentIntent in its signed
+      // snapshot. Re-read that exact Refund; never guess a link from email.
+      if(!valid(object.id,"re"))throw error(400);
+      refund=await stripe.refund(object.id);
+      if(refund?.id!==object.id||
+        (refund.charge!==null&&!valid(refund.charge,"ch"))||
+        (refund.payment_intent!==null&&!valid(refund.payment_intent,"pi"))||
+        (intentId!==null&&refund.payment_intent!==intentId))throw error(409);
+      chargeId=refund.charge;intentId=refund.payment_intent;
+      if(chargeId===null&&intentId===null)return false;
+    }
+    if(intentId===null){
+      if(!valid(chargeId,"ch"))throw error(409);
       const source=await stripe.charge(chargeId);
       if(source?.id!==chargeId||source.livemode!==(config.mode==="live"))throw error(409);
       if(source.payment_intent===null)return false;
       intentId=source.payment_intent;
     }
-    if(typeof intentId!=="string"||intentId.length>255||!/^pi_[A-Za-z0-9]+$/.test(intentId))throw error(409);
+    if(!valid(intentId,"pi"))throw error(409);
     const intent=await stripe.paymentIntent(intentId),charge=intent?.latest_charge;
     const id=intent?.metadata?.wefix_purchase_id;
     if(typeof id!=="string"||!uuid.test(id))return false;
@@ -249,7 +262,8 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
       charge.amount!==p.amount||charge.currency!==p.currency||
       !Number.isSafeInteger(charge.amount_refunded)||charge.amount_refunded<0||charge.amount_refunded>p.amount||
       typeof charge.disputed!=="boolean")throw error(409);
-    if(charge.id!==chargeId)throw error(409);
+    if(!valid(charge.id,"ch")||(chargeId!==null&&charge.id!==chargeId)||
+      (refund&&(refund.currency!==p.currency||!Number.isSafeInteger(refund.amount)||refund.amount<=0||refund.amount>p.amount)))throw error(409);
     // Keep an append-only, minimal receipt; do not retain raw event bodies,
     // refund reasons, customer data or evidence submitted to Stripe.
     // Even a closed dispute or failed refund stays on review until an
