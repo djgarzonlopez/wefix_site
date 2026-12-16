@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHmac} from "node:crypto";
+import express from "express";
+import {registerBillingPreview} from "../server/billing-preview.mjs";
 import {paymentConfig,stripeClient,verifyEvent,paidSession} from "../server/stripe.mjs";
 const pkg={id:"small",price:"price_fixture",credits:10,amount:100,currency:"eur"};
 const env={STRIPE_MODE:"test",STRIPE_SECRET_KEY:"sk_test_fixture",STRIPE_PUBLISHABLE_KEY:"pk_test_fixture",STRIPE_WEBHOOK_SECRET:"whsec_fixture",STRIPE_ACCOUNT_ID:"acct_fixture",WEFIX_CREDIT_PACKAGES:JSON.stringify([pkg])};
@@ -54,4 +56,17 @@ test("payment proof returns false rather than accepting malformed arrays or mism
   assert.equal(paidSession(p,{...s,payment_intent:["pi_fixture"]},items,"test"),false);
   assert.equal(paidSession({...p,session_id:"cs_live_fixture"},{...s,id:"cs_live_fixture"},items,"test"),false);
   assert.equal(paidSession(p,s,items,"invalid"),false);
+});
+
+test("receipt route sends no-store 429 and retry hint on exhausted provider budget",async()=>{
+  const app=express(),user={id:"customer",subject:"verified-subject"};
+  registerBillingPreview(app,{user:(req,res,next)=>{req.user=user;next();},sameOrigin:(_req,_res,next)=>next(),
+    noStore:res=>res.set("Cache-Control","no-store"),config,
+    service:{receipt:async(_id,u)=>{assert.deepEqual(u,user);throw Object.assign(Error("limit"),{status:429});}}});
+  const server=await new Promise(resolve=>{const s=app.listen(0,"127.0.0.1",()=>resolve(s));});
+  try{
+    const res=await fetch("http://127.0.0.1:"+server.address().port+"/api/billing/purchases/f83dd588-19e4-443f-8ab3-023a25fe1812/receipt");
+    assert.equal(res.status,429);assert.equal(res.headers.get("retry-after"),"60");assert.equal(res.headers.get("cache-control"),"no-store");
+    assert.match(await res.text(),/try again in a minute/);
+  }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
