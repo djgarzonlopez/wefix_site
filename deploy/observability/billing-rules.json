@@ -114,6 +114,28 @@
       "severity": "warning",
       "panel": 13,
       "description": "Repeated provider risk-check failures. Investigate Stripe permissions and connectivity. A failed check is not evidence that a payment is safe."
+    },
+    {
+      "uid": "wefix-billing-webhook-backlog",
+      "title": "WeFix Stripe webhook processing delayed",
+      "expr": "max by (payment_mode) (wefix_billing_webhook_oldest_pending_seconds{job=\"wefix-website\",product=\"wefix\",environment=\"production\",payment_mode=~\"test|live\"})",
+      "op": "gt",
+      "threshold": 300,
+      "pending": "2m",
+      "severity": "critical",
+      "panel": 15,
+      "description": "A signed Stripe event remains unprocessed more than five minutes after durable admission. Investigate provider access, worker leases and database errors; do not charge again."
+    },
+    {
+      "uid": "wefix-billing-webhook-processing-retries",
+      "title": "WeFix Stripe webhook processing retries",
+      "expr": "sum by (payment_mode) (increase(wefix_billing_operations_total{job=\"wefix-website\",product=\"wefix\",environment=\"production\",payment_mode=~\"test|live\",operation=\"webhook_processing\",outcome=\"retry\"}[15m]))",
+      "op": "gt",
+      "threshold": 3,
+      "pending": "2m",
+      "severity": "warning",
+      "panel": 16,
+      "description": "Repeated reconciliation retries after durable webhook admission. Check Stripe access and provider evidence. Successful HTTP delivery does not prove fulfilment."
     }
   ]
 }
