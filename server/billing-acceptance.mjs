@@ -4,11 +4,12 @@ import {paymentConfig,stripeClient,paidSession} from "./stripe.mjs";
 import {checkoutMatches,findUnboundCheckout} from "./checkout-recovery.mjs";
 import {inspectPaymentRisk} from "./payment-risk.mjs";
 
-export const TEST_ACCOUNT="acct_1UmxSAPYrEcG2Oxt";
+import {TEST_ACCOUNT,requireTestAccount,inspectQueues,inspectEvent,validEventReference} from "./billing-operations.mjs";
+export {TEST_ACCOUNT};
 const fail=()=>Error("Test payment evidence unavailable");
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 function scope(config){
-  if(config?.mode!=="test"||config.account!==TEST_ACCOUNT)throw fail();
+  requireTestAccount(config);
 }
 export async function inspectCatalogue(stripe,config){
   scope(config);
@@ -76,7 +77,8 @@ export async function inspectPurchase(pool,stripe,config,id){
 async function main(args){
   let pool;
   try{
-    if(args.length!==1||!(args[0]==="--catalogue"||uuid.test(args[0])))throw fail();
+    const event=args.length===2&&args[0]==="--event"&&validEventReference(args[1]);
+    if(!event&&!(args.length===1&&(["--catalogue","--queues"].includes(args[0])||uuid.test(args[0]))))throw fail();
     const config=paymentConfig();scope(config);
     const stripe=stripeClient(config);
     let result;
@@ -85,10 +87,12 @@ async function main(args){
       if(!process.env.DATABASE_URL)throw fail();
       const {default:pg}=await import("pg");
       pool=new pg.Pool({connectionString:process.env.DATABASE_URL,max:1,connectionTimeoutMillis:3000,statement_timeout:5000,query_timeout:6000,options:"-c default_transaction_read_only=on"});
-      result=await inspectPurchase(pool,stripe,config,args[0]);
+      if(event)result=await inspectEvent(pool,config,args[1]);
+      else if(args[0]==="--queues")result=await inspectQueues(pool,config);
+      else result=await inspectPurchase(pool,stripe,config,args[0]);
     }
     console.log(JSON.stringify(result,null,2));
-    if(result.inconsistencies?.length)process.exitCode=2;
+    if(result.inconsistencies?.length||(event&&(!result.admitted||!result.processed)))process.exitCode=2;
   }catch{console.error("Test payment evidence unavailable; verify arguments, test account, database and provider read permissions.");process.exitCode=1;}
   finally{if(pool)await pool.end();}
 }

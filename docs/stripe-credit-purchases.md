@@ -48,7 +48,7 @@ Fulfilled purchases are independently rechecked daily; failed reads retry after 
 
 The private authenticated metrics endpoint exposes bounded aggregate operations, purchase-state counts/ages, worker heartbeat and cycle health, risk backlog/age, webhook inbox backlog/age and snapshot health. Labels separate hosting environment from payment mode; no customer IDs or payment IDs are exported. Missing/failed snapshots must not look like zero backlog. The versioned Grafana dashboard and rules in deploy/observability have been provisioned; the twelve rules remain paused pending deployed test ingestion and routing acceptance.
 
-The read-only operator command server/billing-acceptance.mjs verifies the dedicated test account/catalogue or an individual purchase with independent provider proof and local synthetic receipt evidence. It does not repair state, issue charges or expose provider identifiers. Run it only on an admitted test-mode website container as documented in the UAT runbook.
+The read-only operator command server/billing-acceptance.mjs verifies the dedicated test account/catalogue or an individual purchase with independent provider proof and local synthetic receipt evidence. Its --queues and --event modes provide scoped local queue and durable admission/processing evidence without provider calls. Reports contain aggregate counts, bounded samples, local purchase UUIDs, event types and timestamps, never raw event/provider identifiers. A processed event is not proof of payment. It does not repair state, issue charges or expose provider identifiers. Run it only on an admitted test-mode website container as documented in the UAT runbook.
 
 ## Remaining activation gates
 
