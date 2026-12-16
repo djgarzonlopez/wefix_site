@@ -13,9 +13,14 @@ function normalizeParameter(p){
   const type=kind(p.type);
   const result={type};
   if(Object.hasOwn(p,"key"))result.key=scalar(p.key);
-  if(type==="list")result.list=normalizeList(p.list,false);
-  else if(type==="map")result.map=normalizeList(p.map,true);
-  else{
+  if(type==="list"){
+    if(Object.hasOwn(p,"value")||Object.hasOwn(p,"map"))throw new Error("ambiguous list");
+    result.list=normalizeList(p.list,false);
+  }else if(type==="map"){
+    if(Object.hasOwn(p,"value")||Object.hasOwn(p,"list"))throw new Error("ambiguous map");
+    result.map=normalizeList(p.map,true);
+  }else{
+    if(Object.hasOwn(p,"list")||Object.hasOwn(p,"map"))throw new Error("ambiguous scalar");
     result.value=scalar(p.value);
     if(result.value===null)throw new Error("invalid parameter value");
   }
@@ -53,8 +58,10 @@ function nativeCode(data){
   if(typeof data!=="string")return "";
   const parts=data.replace(/\r\n/g,"\n").split(/^___[A-Z0-9_]+___[ \t]*$/m);
   const marker=data.replace(/\r\n/g,"\n").match(/^___[A-Z0-9_]+___[ \t]*$/gm)||[];
+  const sourceMarkers=marker.map(s=>s.trim()).filter(s=>s==="___SANDBOXED_JS_FOR_WEB_TEMPLATE___");
+  if(sourceMarkers.length!==1||new Set(marker.map(s=>s.trim())).size!==marker.length)return "";
   const idx=marker.findIndex(s=>s.trim()==="___SANDBOXED_JS_FOR_WEB_TEMPLATE___");
-  return idx===-1?"":parts[idx+1]?.trim()||"";
+  return parts[idx+1]?.trim()||"";
 }
 function analyticsConsent(tag){
   const c=tag.consentSettings;
