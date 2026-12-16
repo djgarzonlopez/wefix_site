@@ -19,7 +19,14 @@ test("durable webhook inbox survives provider outage, concurrency and replay wit
   try{
     await admin.query("CREATE SCHEMA "+schema);
     pool=new pg.Pool({connectionString,options:"-c search_path="+schema,max:12});
+    await migratePurchases(pool);
+    // Reproduce the prior table-level check and verify additive migration
+    // removes it without losing previously admitted events.
+    await pool.query("ALTER TABLE wefix_stripe_events DROP CONSTRAINT wefix_stripe_events_reference_check");
+    await pool.query("ALTER TABLE wefix_stripe_events ADD CHECK((event_type LIKE 'checkout.session.%' AND charge_id IS NULL AND payment_intent IS NULL) OR (event_type NOT LIKE 'checkout.session.%' AND charge_id IS NOT NULL))");
+    await pool.query("INSERT INTO wefix_stripe_events(stripe_account,stripe_mode,event_id,event_type,object_id,processed_at) VALUES('acct_legacy','test','evt_legacy','checkout.session.completed','cs_test_legacy',now())");
     await migratePurchases(pool);await migratePurchases(pool);await migrateSandboxCredits(pool);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM wefix_stripe_events WHERE event_id='evt_legacy'")).rows[0].n,1);
     reader=new pg.Pool({connectionString,options:"-c search_path="+schema+" -c default_transaction_read_only=on",max:1});
     const config={mode:"test",account:TEST_ACCOUNT};
     const scope=[config.account,config.mode],id=randomUUID(),user={id:"customer",subject:"verified-subject"};
@@ -33,6 +40,7 @@ test("durable webhook inbox survives provider outage, concurrency and replay wit
     const stripe={account:async()=>{accesses++;},session:async key=>{assert.equal(key,sessionId);if(unavailable)throw Error("provider down");return session;},
       items:async()=>({has_more:false,data:[{quantity:1,price:{id:"price_CiFixture"},amount_total:100}]}),
       paymentIntent:async key=>{assert.equal(key,intentId);return intent;},charge:async key=>{assert.equal(key,chargeId);return charge;},
+      refund:async key=>({id:key,charge:null,payment_intent:key==="re_unlinked"?null:intentId,currency:"eur",amount:50,status:"pending"}),
       refundsForCharge:async()=>({object:"list",has_more:false,data:[]}),disputesForCharge:async()=>({object:"list",has_more:false,data:[]})};
     const metrics=[],ledger=sandboxCredits(pool,config);
     const svc=purchases(pool,stripe,config,async p=>{allocations++;return ledger(p);},async()=>{},"https://wefix.pics",(...args)=>metrics.push(args));
@@ -105,6 +113,21 @@ test("durable webhook inbox survives provider outage, concurrency and replay wit
     const afterQueue=await inspectQueues(reader,config);
     assert.equal(afterQueue.purchaseCounts.review,1);assert.equal(afterQueue.inbox.pending,0);assert.equal(afterQueue.inbox.processed,2);
     assert.equal(afterQueue.inbox.oldestPendingAt,null);
+
+    const nullableRefund={id:"evt_nullableRefund",type:"refund.created",livemode:false,data:{object:{id:"re_fixture",charge:null,payment_intent:intentId}}};
+    assert.equal(await svc.enqueueWebhook(nullableRefund),true);
+    assert.equal((await row(nullableRefund.id)).charge_id,null);
+    assert.equal(await svc.reconcileWebhookOne(),true);
+    const refundReport=await inspectEvent(reader,config,nullableRefund.id);
+    assert.equal(refundReport.processed,true);assert.equal(refundReport.riskRecorded,true);assert.deepEqual(refundReport.purchase,{id,state:"review"});
+    const unrelatedRefund={id:"evt_unlinkedRefund",type:"refund.created",livemode:false,data:{object:{id:"re_unlinked",charge:null,payment_intent:null}}};
+    assert.equal(await svc.enqueueWebhook(unrelatedRefund),true);
+    assert.equal(await svc.reconcileWebhookOne(),true);
+    const unrelatedReport=await inspectEvent(reader,config,unrelatedRefund.id);
+    assert.equal(unrelatedReport.processed,true);assert.equal(unrelatedReport.purchase,null);assert.equal(unrelatedReport.riskRecorded,false);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM wefix_payment_risk_events")).rows[0].n,2);
+    assert.equal((await pool.query("SELECT count(*)::int AS n FROM wefix_sandbox_credit_receipts")).rows[0].n,1);
+
     assert.ok(!JSON.stringify([beforeQueue,riskReport,afterQueue]).includes("pi_fixture"));
     assert.ok(!JSON.stringify([beforeQueue,riskReport,afterQueue]).includes("cs_test_fixture"));
     assert.ok(!JSON.stringify([beforeQueue,riskReport,afterQueue]).includes("verified-subject"));
