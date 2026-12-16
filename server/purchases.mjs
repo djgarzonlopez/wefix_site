@@ -3,6 +3,7 @@ import {randomUUID} from "node:crypto";
 import {paidSession} from "./stripe.mjs";
 import {checkoutMatches,findUnboundCheckout} from "./checkout-recovery.mjs";
 import {inspectPaymentRisk,holdPaymentRisk,riskReconciler} from "./payment-risk.mjs";
+import {stripeEventInbox} from "./stripe-event-inbox.mjs";
 const error=(status)=>Object.assign(new Error("Purchase could not be completed"),{status});
 export function purchases(pool,stripe,config,allocate,provision,origin,observe=()=>{}){
   const scope=[config.account,config.mode];
@@ -225,9 +226,19 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     return {url:url.href};
   }
   async function riskEvent(event){
-    const object=event.data.object, intentId=object.payment_intent;
-    if(typeof intentId!=="string"||!/^pi_[A-Za-z0-9]+$/.test(intentId))throw error(400);
+    const object=event.data.object,chargeId=event.type==="charge.refunded"?object.id:object.charge;
+    if(typeof chargeId!=="string"||chargeId.length>255||!/^ch_[A-Za-z0-9]+$/.test(chargeId))throw error(400);
+    let intentId=object.payment_intent;
     await stripe.account();
+    if(intentId==null){
+      // Some dispute/refund snapshots have a nullable PaymentIntent. Resolve
+      // the exact charge authoritatively instead of losing the risk event.
+      const source=await stripe.charge(chargeId);
+      if(source?.id!==chargeId||source.livemode!==(config.mode==="live"))throw error(409);
+      if(source.payment_intent===null)return false;
+      intentId=source.payment_intent;
+    }
+    if(typeof intentId!=="string"||intentId.length>255||!/^pi_[A-Za-z0-9]+$/.test(intentId))throw error(409);
     const intent=await stripe.paymentIntent(intentId),charge=intent?.latest_charge;
     const id=intent?.metadata?.wefix_purchase_id;
     if(typeof id!=="string"||!uuid.test(id))return false;
@@ -235,12 +246,12 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     if(!p)return false;
     if(intent.id!==intentId||intent.livemode!==(config.mode==="live")||intent.status!=="succeeded"||
       intent.amount_received!==p.amount||intent.currency!==p.currency||(p.payment_intent&&p.payment_intent!==intentId)||
-      !charge||charge.payment_intent!==intentId||charge.livemode!==(config.mode==="live")||charge.paid!==true||
+      (p.stripe_customer_id&&intent.customer!==p.stripe_customer_id)||
+      !charge||charge.payment_intent!==intentId||charge.livemode!==(config.mode==="live")||charge.paid!==true||charge.status!=="succeeded"||
       charge.amount!==p.amount||charge.currency!==p.currency||
       !Number.isSafeInteger(charge.amount_refunded)||charge.amount_refunded<0||charge.amount_refunded>p.amount||
       typeof charge.disputed!=="boolean")throw error(409);
-    const chargeId=event.type==="charge.refunded"?object.id:object.charge;
-    if(charge.id!==chargeId||!/^ch_[A-Za-z0-9]+$/.test(chargeId||""))throw error(409);
+    if(charge.id!==chargeId)throw error(409);
     // Keep an append-only, minimal receipt; do not retain raw event bodies,
     // refund reasons, customer data or evidence submitted to Stripe.
     // Even a closed dispute or failed refund stays on review until an
@@ -312,5 +323,6 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     }
     return true;
   }
-  return {start,owned,status,returnStatus,outstanding,recover,cancel,history,receipt,reconcile,webhook,reconcilePendingOne,retryOne,reconcileRiskOne:riskReconciler(pool,stripe,config,observe),newPurchaseId:randomUUID};
+  const inbox=stripeEventInbox(pool,config,webhook,observe);
+  return {start,owned,status,returnStatus,outstanding,recover,cancel,history,receipt,reconcile,webhook,enqueueWebhook:inbox.enqueue,reconcileWebhookOne:inbox.retryOne,reconcilePendingOne,retryOne,reconcileRiskOne:riskReconciler(pool,stripe,config,observe),newPurchaseId:randomUUID};
 }
