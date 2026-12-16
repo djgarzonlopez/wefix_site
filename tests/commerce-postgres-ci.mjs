@@ -191,6 +191,33 @@ test("PostgreSQL purchase lifecycle, concurrent checkout and exactly-once sandbo
     assert.equal((await svc.cancel(raced.id,other)).state,"expired");
     assert.equal(expires,2);
     assert.equal(await count("wefix_sandbox_credit_receipts"),1);
+
+    // A real database history page with identical timestamps must not skip
+    // or repeat rows; a cursor cannot cross subject/account/mode boundaries.
+    const historyUser={id:"history-customer",subject:"history-subject"};
+    const timestamp="2026-01-02T03:04:05.123456Z";
+    const insertHistory=(userId,subject,account,mode,count)=>pool.query(`
+      INSERT INTO wefix_purchases(id,user_id,subject,email,package_id,price_id,credits,amount,currency,stripe_account,stripe_mode,state,created_at)
+      SELECT gen_random_uuid(),$1,$2,'fixture@example.invalid','small','price_CiFixture',10,100,'eur',$3,$4,'expired',$5::timestamptz
+      FROM generate_series(1,$6::int) RETURNING id`,[userId,subject,account,mode,timestamp,count]);
+    const inserted=await insertHistory(historyUser.id,historyUser.subject,config.account,"test",107);
+    const foreignSubject=await insertHistory(historyUser.id,"different-subject",config.account,"test",1);
+    const foreignAccount=await insertHistory(historyUser.id,historyUser.subject,"acct_other","test",1);
+    const foreignMode=await insertHistory(historyUser.id,historyUser.subject,config.account,"live",1);
+    const firstPage=await svc.history(historyUser);
+    assert.equal(firstPage.items.length,50);assert.equal(firstPage.nextCursor,firstPage.items.at(-1).id);
+    const secondPage=await svc.history(historyUser,firstPage.nextCursor);
+    assert.equal(secondPage.items.length,50);assert.ok(secondPage.nextCursor);
+    const lastPage=await svc.history(historyUser,secondPage.nextCursor);
+    assert.equal(lastPage.items.length,7);assert.equal(lastPage.nextCursor,null);
+    const all=[...firstPage.items,...secondPage.items,...lastPage.items].map(p=>p.id);
+    assert.deepEqual(all,inserted.rows.map(p=>p.id).sort().reverse());
+    for(const result of [foreignSubject,foreignAccount,foreignMode]){
+      await assert.rejects(svc.history(historyUser,result.rows[0].id),{status:404});
+    }
+    await assert.rejects(svc.history(historyUser,q.id),{status:404});
+    await assert.rejects(svc.history(historyUser,"invalid"),{status:404});
+
   }finally{
     try{if(pool)await pool.end();await admin.query("DROP SCHEMA IF EXISTS "+schema+" CASCADE");}
     finally{await admin.end();}

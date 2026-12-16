@@ -194,10 +194,21 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     if(current.state==="pending")throw error(409);
     return publicPurchase(current);
   }
-  async function history(user){
-    const result=await pool.query("SELECT * FROM wefix_purchases WHERE user_id=$1 AND subject=$2 AND stripe_account=$3 AND stripe_mode=$4 ORDER BY created_at DESC,id DESC LIMIT 50",
-      [user.id,user.subject,...scope]);
-    return result.rows.map(publicPurchase);
+  async function history(user,cursor=null){
+    if(cursor!==null){
+      // A cursor is a purchase UUID, not a browser-supplied timestamp.
+      // Resolve ownership before paging and retain PostgreSQL microseconds.
+      await owned(cursor,user);
+    }
+    const result=await pool.query(`SELECT * FROM wefix_purchases
+      WHERE user_id=$1 AND subject=$2 AND stripe_account=$3 AND stripe_mode=$4
+        AND ($5::uuid IS NULL OR (created_at,id)<(
+          SELECT created_at,id FROM wefix_purchases
+          WHERE id=$5 AND user_id=$1 AND subject=$2 AND stripe_account=$3 AND stripe_mode=$4
+        ))
+      ORDER BY created_at DESC,id DESC LIMIT 51`,[user.id,user.subject,...scope,cursor]);
+    const rows=result.rows.slice(0,50);
+    return {items:rows.map(publicPurchase),nextCursor:result.rows.length>50?rows.at(-1).id:null};
   }
   async function receipt(id,user){
     const p=await owned(id,user);

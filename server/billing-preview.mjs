@@ -48,7 +48,13 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   const exact=(value,keys)=>value&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).sort().join(",")===[...keys].sort().join(",");
   const requireJson=req=>{if(!req.is("application/json"))throw fail(400);};
   app.get("/api/billing/packages",user,route(async req=>({mode:config.mode,account:config.account,ownerScope:createHash("sha256").update(JSON.stringify([req.user.id,req.user.subject,config.account,config.mode])).digest("hex"),packages:config.packages.map(p=>({id:p.id,credits:p.credits,amount:p.amount,currency:p.currency}))})));
-  app.get("/api/billing/purchases",user,route(async req=>({items:await service.history(req.user)})));
+  app.get("/api/billing/purchases",user,route(async req=>{
+    const params=new URL(req.originalUrl,"https://wefix.invalid").searchParams;
+    if([...params.keys()].some(k=>k!=="cursor")||params.getAll("cursor").length>1)throw fail(400);
+    const cursor=params.get("cursor");
+    if(cursor!==null&&(!uuid.test(cursor)||cursor==="00000000-0000-0000-0000-000000000000"))throw fail(400);
+    return {mode:config.mode,...await service.history(req.user,cursor)};
+  }));
   app.get("/api/billing/outstanding",user,route(async req=>({purchase:await service.outstanding(req.user)})));
   app.post("/api/billing/purchases/:id/recover",sameOrigin,user,json,route(async req=>{
     requireJson(req);if(!exact(req.body,[]))throw fail(400);
