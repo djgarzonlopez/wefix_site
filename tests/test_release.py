@@ -62,7 +62,7 @@ class ReleaseContract(unittest.TestCase):
             self.assertIn("GTM_CONTAINER_ID=" + value + "\n", out["website.env"])
             self.assertNotIn("GTM_CONTAINER_ID", out["observability.env"])
             self.assertNotIn("GTM_CONTAINER_ID", out["logs.env"])
-        for value in ("wrong", "GTM-A\nBAD=1", "GTM-<script>"):
+        for value in ("wrong", "GTM-A\nBAD=1", "GTM-<script>", "GTM-583CV4N8", "GTM-OTHER123"):
             with self.assertRaises(release.Hold):
                 release.validate_config({**fixture(), "GTM_CONTAINER_ID": value})
 

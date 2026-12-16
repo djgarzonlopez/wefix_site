@@ -34,3 +34,15 @@ test("recipe includes native consent initialization and withdrawal, not measurem
   assert.deepEqual(plan.consentTemplate.permissions.access_consent.write,["analytics_storage","ad_storage","ad_user_data","ad_personalization"]);
   assert(!plan.triggers.some(x=>x.customEventFilter[0].parameter[1].value==="wefix_consent_withdrawn"));
 });
+
+test("proposed short-lived non-renewing cookies and GA retention need FIX-19 approval",()=>{
+  const plan=buildPlan("G-ABC1234567");
+  const config=plan.tags[0].parameter.find(p=>p.key==="configSettingsTable").list;
+  const settings=Object.fromEntries(config.map(p=>[p.map[0].value,p.map[1].value]));
+  assert.equal(settings.cookie_domain,"none");
+  assert.equal(settings.cookie_expires,"15552000");
+  assert.equal(settings.cookie_update,"false");
+  assert.equal(plan.proposedPrivacySettings.requiresFix19Approval,true);
+  assert.equal(plan.proposedPrivacySettings.eventDataRetentionMonths,2);
+  assert.equal(plan.proposedPrivacySettings.resetUserDataOnNewActivity,false);
+});

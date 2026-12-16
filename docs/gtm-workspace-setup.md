@@ -77,3 +77,24 @@ emits those events with consent and verified semantics.
 Google consent docs:
 https://support.google.com/tagmanager/answer/10718549
 https://developers.google.com/tag-platform/tag-manager/templates/api
+
+## Product binding and proposed privacy settings
+
+The production runtime only admits GTM-KP4VPD6Z or an empty identifier.
+A container replacement requires a reviewed source change and destination
+verification; it is not an environment-only cross-product switch. The
+offline harness can explicitly inject a separate test ID. This is not a
+public runtime override. Verify that every destination in the actual GTM
+container belongs to WeFix; the ID guard alone cannot prove tag routing.
+
+The recipe proposes cookie_domain=none (host-only), cookie_expires=15552000
+(180 days), and cookie_update=false (not renewed on each visit). Configure
+GA4 event/user-level data retention to two months and turn off resetting
+user retention on new activity, subject to FIX-19 approval. Retention of
+standard aggregate reports differs from user/event-level retention.
+Confirm these settings against the actual property and tags before activation.
+See https://developers.google.com/tag-platform/security/guides/customize-cookies
+and https://support.google.com/analytics/answer/7667196.
+
+The decision proposal is in analytics-policy-proposal.md; it is not
+approved customer-facing legal text.

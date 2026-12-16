@@ -1,11 +1,18 @@
 // FIX-55: infrastructure only until FIX-19 is approved in a reviewed change.
 export const analyticsPolicyApproved = false;
+export const productionContainer = "GTM-KP4VPD6Z";
 export function containerId(value = process.env.GTM_CONTAINER_ID) {
   return typeof value === "string" && /^GTM-[A-Z0-9]{4,20}$/.test(value) ? value : "";
 }
+// Runtime production configuration may only select the reviewed WeFix
+// container or disable analytics. Explicit fixture IDs are injected only
+// by isolated tests, not by an HTTP request or another runtime setting.
+export function productionContainerId(value=process.env.GTM_CONTAINER_ID) {
+  return containerId(value)===productionContainer?productionContainer:"";
+}
 // Explicitly allow only the production landing page. Never expose support,
 // auth, billing, photo IDs or URL query parameters to a tag container.
-export function analyticsConfig({approved=analyticsPolicyApproved, production=false, path="/", search="", id=containerId()}={}) {
+export function analyticsConfig({approved=analyticsPolicyApproved, production=false, path="/", search="", id=productionContainerId()}={}) {
   const valid=containerId(id);
   return Object.freeze({containerId: approved && production && !search && ["/","/index.html"].includes(path) ? valid : ""});
 }
@@ -19,7 +26,7 @@ export function consentChoice(header="") {
 }
 export function analyticsPage(options={},cookieHeader="") {
   const config=analyticsConfig(options);
-  const {approved=analyticsPolicyApproved,production=false,path="/",search="",id=containerId()}=options;
+  const {approved=analyticsPolicyApproved,production=false,path="/",search="",id=productionContainerId()}=options;
   // Privacy is a preference-management surface, not a tracking surface.
   const preferences=Boolean(config.containerId||(
     approved&&production&&path==="/privacy.html"&&!search&&containerId(id)
