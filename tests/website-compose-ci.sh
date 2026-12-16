@@ -49,5 +49,6 @@ test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/")" = 200
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/help/conversations")" = 303
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/metrics")" = 404
 python3 -I tests/website-http-ci.py
+node tests/website-cookie-ci.mjs
 node tests/website-browser-ci.mjs
 echo WEBSITE_PRODUCTION_IMAGE_ACCEPTANCE=PASS
