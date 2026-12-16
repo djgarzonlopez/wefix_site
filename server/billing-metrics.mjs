@@ -1,6 +1,6 @@
 // No customer identifiers, raw provider errors, amounts or payment IDs in metrics.
 const states=["pending","paid","fulfilled","review","expired"];
-const operations=["checkout","webhook","reconciliation","fulfilment","receipt","risk_reconciliation"];
+const operations=["checkout","webhook","reconciliation","fulfilment","receipt","risk_reconciliation","webhook_processing"];
 const outcomes=["success","error","retry","review","ignored"];
 export class BillingMetrics {
   constructor(){this.workerStart=0;this.workerLast=0;this.workerHealthy=0;this.counts=new Map(operations.flatMap(o=>outcomes.map(v=>[o+":"+v,0])));}
@@ -35,6 +35,11 @@ export async function billingSnapshot(pool,config){
       greatest(0,coalesce(max(extract(epoch FROM now()-(coalesce(risk_checked_at,updated_at)+interval '1 day')))
         FILTER (WHERE state='fulfilled' AND payment_intent IS NOT NULL),0))::float8 AS risk_overdue_seconds
     FROM wefix_purchases WHERE stripe_account=$1 AND stripe_mode=$2 GROUP BY state
+    UNION ALL
+    SELECT 'webhook',count(*)::float8,
+      greatest(0,coalesce(max(extract(epoch FROM now()-received_at)),0))::float8,
+      0::float8,0::float8
+    FROM wefix_stripe_events WHERE stripe_account=$1 AND stripe_mode=$2 AND processed_at IS NULL
   `,[config.account,config.mode])).rows;
   const out=["# TYPE wefix_billing_purchases gauge","# TYPE wefix_billing_oldest_state_seconds gauge"];
   for(const state of states){
@@ -47,6 +52,11 @@ export async function billingSnapshot(pool,config){
   const fulfilled=rows.find(x=>x.state==="fulfilled");
   for(const [name,value] of [["risk_due",fulfilled?.risk_due??0],["risk_overdue_seconds",fulfilled?.risk_overdue_seconds??0]]){
     if(!Number.isFinite(value)||value<0)throw Error("Invalid risk snapshot");
+    out.push('# TYPE wefix_billing_'+name+' gauge','wefix_billing_'+name+'{payment_mode="'+config.mode+'"} '+value);
+  }
+  const events=rows.find(x=>x.state==="webhook");
+  for(const [name,value] of [["webhook_pending",events?.count??0],["webhook_oldest_pending_seconds",events?.oldest_seconds??0]]){
+    if(!Number.isFinite(value)||value<0)throw Error("Invalid webhook snapshot");
     out.push('# TYPE wefix_billing_'+name+' gauge','wefix_billing_'+name+'{payment_mode="'+config.mode+'"} '+value);
   }
   return out.join("\n")+"\n";
