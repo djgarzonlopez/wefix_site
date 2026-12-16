@@ -1,7 +1,9 @@
 import {buildPlan} from "./gtm-plan.mjs";
+import {parseDestinationArgs} from "./destinations.mjs";
 try {
-  if(process.argv.length!==3)throw new Error("Usage: node deploy/analytics/generate-gtm-plan.mjs G-REALMEASUREMENTID");
-  process.stdout.write(JSON.stringify(buildPlan(process.argv[2]),null,2)+"\n");
-} catch(error) {
-  process.stderr.write(error.message+"\n");process.exitCode=1;
+  const {measurement,options}=parseDestinationArgs(process.argv.slice(2));
+  process.stdout.write(JSON.stringify(buildPlan(measurement,options),null,2)+"\n");
+} catch {
+  process.stderr.write("Usage: node deploy/analytics/generate-gtm-plan.mjs G-REALMEASUREMENTID [--test-container GTM-TESTID]\n");
+  process.exitCode=1;
 }

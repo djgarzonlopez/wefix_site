@@ -1,16 +1,9 @@
 // Operator-only capture validation. Never forwards GA measurement requests.
-const productionContainers=new Set(["GTM-KP4VPD6Z","GTM-583CV4N8"]);
+export {testDestination} from "./destinations.mjs";
 const expectedEvents=new Set(["page_view","photo_tool_open_requested","waitlist_joined","user_engagement"]);
 const canonical="https://wefix.pics/";
 const syntheticMarker="analytics-uat@example.invalid";
 
-export function testDestination(container,measurement) {
-  if(typeof container!=="string"||!/^GTM-[A-Z0-9]{4,20}$/.test(container)||productionContainers.has(container))
-    throw new Error("A separate test GTM container is required");
-  if(typeof measurement!=="string"||!/^G-[A-Z0-9]{6,20}$/.test(measurement)||measurement==="G-XXXXXXXXXX")
-    throw new Error("A separate test GA4 measurement ID is required");
-  return Object.freeze({container,measurement});
-}
 export function googleRequest(raw,destination) {
   let url;
   try {url=new URL(raw);} catch {return "blocked";}

@@ -90,15 +90,15 @@ function inventory(items,names,idKey,kindName,findings){
   return result;
 }
 
-export function reviewExport(input,measurementId,consentSource){
-  const plan=buildPlan(measurementId);
+export function reviewExport(input,measurementId,consentSource,options={}){
+  const plan=buildPlan(measurementId,options);
   const findings=[];
   const need=(condition,message)=>{if(!condition)findings.push(message);};
   const v=input?.containerVersion;
   if(input?.exportFormatVersion!==2||!v||typeof v!=="object"||Array.isArray(v))
     throw new Error("Provide a complete version-2 GTM JSON export");
   need(v.deleted!==true,"Container version is deleted");
-  need(v.container?.publicId===plan.containerPublicId,"Container is not the reviewed WeFix destination");
+  need(v.container?.publicId===plan.containerPublicId,"Container is not the explicitly selected destination");
   need(same(array(v.container?.usageContext).map(kind),["web"]),"Container is not web-only");
   need(!array(v.container?.domainName).some(d=>d!=="wefix.pics"),"Unexpected container domain");
   need(!array(v.container?.tagIds).some(id=>id!==plan.containerPublicId&&id!==measurementId&&!(typeof id==="string"&&/^GT-[A-Z0-9]+$/.test(id))),"Unexpected explicit Google destination");
@@ -187,6 +187,7 @@ export function reviewExport(input,measurementId,consentSource){
 
   return {
     result:findings.length?"DIFFERENCES_REQUIRE_REVIEW":"RECIPE_CHECKS_MATCH_MANUAL_REVIEW_REQUIRED",
+    destinationScope:plan.destinationScope,
     findings:[...new Set(findings)],
     manualReview:[
       "Verify the complete workspace export (not a partial selection) and the actual unpublished/published version.",
