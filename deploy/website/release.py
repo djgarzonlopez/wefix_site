@@ -133,7 +133,7 @@ def validate_config(c):
     require(isinstance(c, dict) and set(c) in (KEYS, KEYS - {"GTM_CONTAINER_ID"}), "Unexpected runtime key inventory")
     for key in sorted(KEYS):
         if key == "GTM_CONTAINER_ID":
-            require(c.get(key, "") == "" or matches(r"GTM-[A-Z0-9]{4,20}", c.get(key)), "Invalid GTM container ID")
+            require(c.get(key, "") in ("", "GTM-KP4VPD6Z"), "GTM container is not the reviewed WeFix destination")
             continue
         if key == "WEFIX_CREDIT_PACKAGES":
             continue

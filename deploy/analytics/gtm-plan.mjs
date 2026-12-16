@@ -1,5 +1,6 @@
 // Offline, reviewable GTM workspace recipe. No Google API calls or publication.
-export const expectedContainer="GTM-KP4VPD6Z";
+import {productionContainer} from "../../server/analytics.mjs";
+export const expectedContainer=productionContainer;
 const measurementPattern=/^G-[A-Z0-9]{6,20}$/;
 export function buildPlan(measurementId) {
   if(typeof measurementId!=="string"||!measurementPattern.test(measurementId)||measurementId==="G-XXXXXXXXXX")throw new Error("Provide the actual WeFix GA4 measurement ID");
@@ -29,6 +30,9 @@ export function buildPlan(measurementId) {
         {type:"map",map:[template("parameter","send_page_view"),template("parameterValue","false")]},
         {type:"map",map:[template("parameter","allow_google_signals"),template("parameterValue","false")]},
         {type:"map",map:[template("parameter","allow_ad_personalization_signals"),template("parameterValue","false")]},
+        {type:"map",map:[template("parameter","cookie_domain"),template("parameterValue","none")]},
+        {type:"map",map:[template("parameter","cookie_expires"),template("parameterValue","15552000")]},
+        {type:"map",map:[template("parameter","cookie_update"),template("parameterValue","false")]},
         {type:"map",map:[template("parameter","page_location"),template("parameterValue","https://wefix.pics/")]},
         {type:"map",map:[template("parameter","page_referrer"),template("parameterValue","")]}
       ]}],consentSettings:consent,tagFiringOption:"oncePerLoad"},
@@ -47,11 +51,13 @@ export function buildPlan(measurementId) {
         {name:"WF - Consent withdrawal",mode:"withdraw",trigger:"wefix_consent_withdrawn",additionalConsent:"none"}
       ]
     },
+    proposedPrivacySettings:{requiresFix19Approval:true,eventDataRetentionMonths:2,resetUserDataOnNewActivity:false,preferenceLifetimeDays:180,analyticsCookieLifetimeDays:180,renewAnalyticsCookiesOnVisit:false},
     requiredManualReview:[
       "Verify native tag template fields against an actual export from this workspace.",
       "Install both reviewed native consent template instances before any measurement tags; no queued browser grant.",
       "Require analytics_storage on every tag; advertising stays denied.",
       "Disable enhanced measurement, Google signals, advertising, user-provided data and automatic page views.",
+      "Approve proposed retention/cookie settings and verify the actual cookies, expiration and destination."
       "Inspect actual network payload and verify page_view, CTA intent and successful waitlist response; no automatic click/form collection.",
       "Do not publish or open source policy gate before FIX-19 approval."
     ]
