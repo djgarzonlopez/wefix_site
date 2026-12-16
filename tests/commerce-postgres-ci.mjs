@@ -30,13 +30,20 @@ test("PostgreSQL purchase lifecycle, concurrent checkout and exactly-once sandbo
     const sessions=new Map(),customers=new Map();
     let creates=0,allocations=0,riskUnavailable=false,disputeEvidence=null;
     let loseCreateResponse=false,priceUnavailable=false,createGate=null,expires=0;
+    let customerCreates=0,customerSearches=0,customerSearchUnavailable=false;
     const stripe={
       account:async()=>{},price:async()=>{if(priceUnavailable)throw Error("price unavailable");},
       createCustomer:async row=>{
+        customerCreates++;
         if(!customers.has(row.reference))customers.set(row.reference,{id:"cus_"+row.reference.replaceAll("-",""),livemode:false,metadata:{wefix_customer_ref:row.reference}});
         return customers.get(row.reference);
       },
       customer:async id=>[...customers.values()].find(c=>c.id===id),
+      customersByReference:async reference=>{
+        customerSearches++;
+        if(customerSearchUnavailable)throw Error("search unavailable");
+        return {object:"search_result",has_more:false,data:customers.has(reference)?[customers.get(reference)]:[]};
+      },
       create:async p=>{
         creates++;
         if(createGate){createGate.entered();await createGate.wait;}
@@ -191,6 +198,31 @@ test("PostgreSQL purchase lifecycle, concurrent checkout and exactly-once sandbo
     assert.equal((await svc.cancel(raced.id,other)).state,"expired");
     assert.equal(expires,2);
     assert.equal(await count("wefix_sandbox_credit_receipts"),1);
+
+    // Customer creation succeeded remotely but the original response was
+    // lost and its idempotency window elapsed. Recover the exact Customer
+    // without re-creating it; an absent search match is not permission.
+    const orphanUser={id:"orphan-customer",subject:"orphan-subject",email:"orphan@example.invalid"};
+    const reference=randomUUID(),remote={id:"cus_"+reference.replaceAll("-",""),livemode:false,metadata:{wefix_customer_ref:reference}};
+    customers.set(reference,remote);
+    await pool.query("INSERT INTO wefix_stripe_customers(user_id,subject,stripe_account,stripe_mode,reference,email,created_at) VALUES($1,$2,$3,$4,$5,$6,now()-interval '25 hours')",[orphanUser.id,orphanUser.subject,config.account,config.mode,reference,orphanUser.email]);
+    const oldCreates=customerCreates,oldSessions=creates,orphanPurchase=randomUUID();
+    customerSearchUnavailable=true;
+    await assert.rejects(svc.start(orphanUser,"small",orphanPurchase));
+    assert.equal(customerCreates,oldCreates);assert.equal(creates,oldSessions);
+    customerSearchUnavailable=false;
+    customers.delete(reference);
+    await assert.rejects(svc.start(orphanUser,"small",orphanPurchase),{status:409});
+    assert.equal(customerCreates,oldCreates);assert.equal(creates,oldSessions);
+    customers.set(reference,remote);
+    const recoveredCustomer=await svc.start(orphanUser,"small",orphanPurchase);
+    assert.equal(customerCreates,oldCreates);assert.equal(customerSearches,3);assert.equal(creates,oldSessions+1);
+    assert.equal(sessions.get(recoveredCustomer.sessionId).customer,remote.id);
+    assert.equal((await pool.query("SELECT customer_id FROM wefix_stripe_customers WHERE reference=$1",[reference])).rows[0].customer_id,remote.id);
+    assert.equal((await svc.cancel(orphanPurchase,orphanUser)).state,"expired");
+    const nextCustomerPurchase=await svc.start(orphanUser,"small",randomUUID());
+    assert.equal(customerSearches,3);assert.equal(customerCreates,oldCreates);
+    assert.equal(sessions.get(nextCustomerPurchase.sessionId).customer,remote.id);
 
     // A real database history page with identical timestamps must not skip
     // or repeat rows; a cursor cannot cross subject/account/mode boundaries.

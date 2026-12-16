@@ -70,6 +70,10 @@ export function stripeClient(config,fetchImpl=fetch){
     createCustomer:row=>request("/customers",{method:"POST",key:"wefix-customer-"+row.reference,params:{
       email:row.email,"metadata[wefix_customer_ref]":row.reference}}),
     customer:id=>request("/customers/"+encodeURIComponent(id)),
+    customersByReference:reference=>{
+      if(!matches(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/,reference,36))throw fail();
+      return request("/customers/search",{params:{query:'metadata["wefix_customer_ref"]:"'+reference+'"',limit:2}});
+    },
     create:async(p,origin)=>request("/checkout/sessions",{method:"POST",key:"wefix-purchase-"+p.id,params:{
       mode:"payment",ui_mode:"elements","payment_method_types[0]":"card",
       "line_items[0][price]":p.price_id,"line_items[0][quantity]":1,
