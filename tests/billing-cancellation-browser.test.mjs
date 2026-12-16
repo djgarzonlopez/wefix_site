@@ -4,9 +4,9 @@ const id="a82d84b4-9a65-4e78-b055-315b7ba5e218",ownerScope="a".repeat(64),key="w
 const pkg={id:"small",credits:10,amount:100,currency:"eur"};
 const pending={id,packageId:pkg.id,state:"pending",cancellable:true,resumable:true};
 let scenario=0;
-async function browser({outstanding=pending,cancelResult={...pending,state:"expired"},initialStorage=[],recovery=pending,statuses=[]},run){
+async function browser({outstanding=pending,cancelResult={...pending,state:"expired"},initialStorage=[],recovery=pending,statuses=[],storageBlocked=false,returnQuery="",returnResult=null,outstandingGate=null,rawOutstanding=false},run){
   const original=new Map(),storage=new Map(initialStorage),calls=[],nodes=new Map(),timers=new Map(),listeners=new Map();
-  let timerId=0;
+  let timerId=0;const replaced=[];
   function install(name,value){original.set(name,Object.getOwnPropertyDescriptor(globalThis,name));Object.defineProperty(globalThis,name,{value,configurable:true,writable:true});}
   const node=()=>({hidden:true,disabled:false,textContent:"",children:[],append(child){this.children.push(child);}});
   const get=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);};
@@ -15,14 +15,16 @@ async function browser({outstanding=pending,cancelResult={...pending,state:"expi
   install("document",doc);
   install("setTimeout",(fn,ms)=>{const n=++timerId;timers.set(n,{fn,ms});return n;});
   install("clearTimeout",n=>timers.delete(n));
-  install("location",{href:"https://wefix.pics/billing/checkout",pathname:"/billing/checkout"});
-  install("history",{replaceState(){}});
-  install("sessionStorage",{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)});
+  install("location",{href:"https://wefix.pics/billing/checkout"+returnQuery,pathname:"/billing/checkout"});
+  install("history",{replaceState(...args){replaced.push(args);}});
+  const access=fn=>(...args)=>{if(storageBlocked)throw Error("storage denied");return fn(...args);};
+  install("sessionStorage",{getItem:access(k=>storage.get(k)??null),setItem:access((k,v)=>storage.set(k,v)),removeItem:access(k=>storage.delete(k))});
   install("fetch",async(path,options)=>{
     calls.push({path,options});
     if(path.endsWith("/packages"))return Response.json({mode:"test",account:"acct_fixture",ownerScope,packages:[pkg]});
-    if(path.endsWith("/outstanding"))return Response.json({purchase:outstanding});
-    if(path.endsWith("/recover"))return Response.json(recovery);
+    if(path.endsWith("/return"))return returnResult?Response.json(returnResult):Response.json({error:"unavailable"},{status:503});
+    if(path.endsWith("/outstanding")){if(outstandingGate)await outstandingGate;return Response.json(rawOutstanding?outstanding:{purchase:outstanding});}
+    if(path.endsWith("/recover"))return recovery===null?Response.json({error:"missing"},{status:404}):Response.json(recovery);
     if(path.endsWith("/"+id)&&!options.method){const next=statuses.shift();if(!next)assert.fail("Unexpected status poll");return Response.json(next);}
     if(path.endsWith("/cancel"))return cancelResult===null?Response.json({error:"unavailable"},{status:503}):Response.json(cancelResult);
     assert.fail("unexpected request "+path);
@@ -33,10 +35,10 @@ async function browser({outstanding=pending,cancelResult={...pending,state:"expi
   };
   try{
     await import("../js/billing.js?scenario="+(++scenario));
-    await until(()=>calls.some(c=>c.path.endsWith("/outstanding")));
+    await until(()=>calls.some(c=>c.path.endsWith("/outstanding"))||calls.some(c=>c.path.endsWith("/return"))||get("billing-status").textContent.startsWith("Unable to verify"));
     // Allow the initialization and JSON-response promises to settle.
     await new Promise(resolve=>setImmediate(resolve));
-    await run({get,calls,storage,until,timers,doc,listeners,advance:async()=>{const first=timers.entries().next().value;assert.ok(first,"Expected scheduled poll");timers.delete(first[0]);first[1].fn();await new Promise(resolve=>setImmediate(resolve));}});
+    await run({get,calls,storage,until,timers,doc,listeners,replaced,advance:async()=>{const first=timers.entries().next().value;assert.ok(first,"Expected scheduled poll");timers.delete(first[0]);first[1].fn();await new Promise(resolve=>setImmediate(resolve));}});
   }finally{for(const [name,descriptor] of original){if(descriptor)Object.defineProperty(globalThis,name,descriptor);else delete globalThis[name];}}
 }
 test("verified cancellation exposes fresh packages without creating another payment",async()=>{
@@ -113,5 +115,68 @@ test("unverified local status alone cannot enable payment resume or cancellation
     await advance();
     assert.equal(get("retry").hidden,true);assert.equal(get("cancel-checkout").hidden,true);
     await advance();assert.equal(get("packages").hidden,false);assert.equal(timers.size,0);
+  });
+});
+
+test("packages remain unavailable while the authenticated outstanding lookup is unresolved",async()=>{
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  await browser({outstanding:null,outstandingGate:gate},async({get,calls,until})=>{
+    assert.equal(get("packages").hidden,true);
+    assert.equal(get("package-list").children.length,1);
+    await get("package-list").children[0].onclick();
+    assert.ok(!calls.some(c=>c.path.endsWith("/checkout")));
+    release();await until(()=>!get("packages").hidden);
+  });
+});
+test("blocked session storage cannot prevent recovery and verified cancellation",async()=>{
+  await browser({storageBlocked:true},async({get,until,calls})=>{
+    await until(()=>!get("cancel-checkout").hidden);
+    await get("cancel-checkout").onclick();
+    assert.equal(get("packages").hidden,false);
+    assert.ok(calls.some(c=>c.path.endsWith("/cancel")));
+    assert.ok(!calls.some(c=>c.path.endsWith("/checkout")));
+  });
+});
+test("malformed outstanding response cannot expose a new payment",async()=>{
+  await browser({outstanding:{},rawOutstanding:true},async({get,until,calls})=>{
+    await until(()=>get("billing-status").textContent.includes("Checkout unavailable"));
+    assert.equal(get("packages").hidden,true);
+    await get("package-list").children[0].onclick();
+    assert.ok(!calls.some(c=>c.path.endsWith("/checkout")));
+  });
+});
+test("temporary provider-return failure recovers the existing owner-scoped purchase",async()=>{
+  await browser({returnQuery:"?session_id=cs_test_fixture",storageBlocked:true},async({get,until,calls,replaced})=>{
+    await until(()=>!get("cancel-checkout").hidden);
+    assert.equal(get("packages").hidden,true);
+    assert.deepEqual(replaced,[[null,"","/billing/checkout"]]);
+    assert.deepEqual(calls.map(c=>c.path),["/api/billing/packages","/api/billing/return","/api/billing/outstanding","/api/billing/purchases/"+id+"/recover"]);
+    assert.deepEqual(JSON.parse(calls[1].options.body),{sessionId:"cs_test_fixture"});
+  });
+});
+test("unverified return with no known purchase or a stale stored reference never opens packages",async()=>{
+  for(const initialStorage of [[],[[key,JSON.stringify({purchaseId:id,packageId:pkg.id,confirming:true})]]]){
+    await browser({returnQuery:"?session_id=cs_test_fixture",outstanding:null,initialStorage,recovery:null},async({get,until,calls})=>{
+      await until(()=>/Unable to verify/.test(get("billing-status").textContent));
+      assert.equal(get("packages").hidden,true);
+      await get("package-list").children[0].onclick();
+      assert.ok(!calls.some(c=>c.path.endsWith("/checkout")));
+    });
+  }
+});
+test("successful verified return renders fulfilled state without another provider reconciliation",async()=>{
+  await browser({returnQuery:"?session_id=cs_test_fixture",returnResult:{...pending,state:"fulfilled"},storageBlocked:true},async({get,until,calls})=>{
+    await until(()=>!get("buy-more").hidden);
+    assert.match(get("billing-status").textContent,/no spendable credits added/);
+    assert.deepEqual(calls.map(c=>c.path),["/api/billing/packages","/api/billing/return"]);
+  });
+});
+test("ambiguous return parameter is rejected without provider access",async()=>{
+  await browser({returnQuery:"?session_id=cs_test_one&session_id=cs_test_two"},async({get,until,calls,replaced})=>{
+    await until(()=>get("billing-status").textContent.includes("Unable to verify"));
+    assert.equal(get("packages").hidden,true);
+    assert.deepEqual(calls.map(c=>c.path),["/api/billing/packages"]);
+    assert.equal(replaced.length,1);
   });
 });
