@@ -19,7 +19,7 @@
         "name": "environment",
         "label": "Hosting environment",
         "type": "custom",
-        "query": "production,staging,sandbox",
+        "query": "production,staging,prelaunch,development",
         "current": {
           "text": "production",
           "value": "production"
@@ -38,8 +38,13 @@
             "selected": false
           },
           {
-            "text": "sandbox",
-            "value": "sandbox",
+            "text": "prelaunch",
+            "value": "prelaunch",
+            "selected": false
+          },
+          {
+            "text": "development",
+            "value": "development",
             "selected": false
           }
         ]
