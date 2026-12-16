@@ -92,7 +92,7 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
     noStore(res);
     let event;
     try{event=verifyEvent(req.body,req.get("stripe-signature"),config.webhook);}catch{metrics.observe("webhook","error");return res.sendStatus(400);}
-    try{const handled=await service.webhook(event);metrics.observe("webhook",handled?"success":"ignored");return res.json({received:true});}
+    try{const handled=await service.enqueueWebhook(event);metrics.observe("webhook",handled?"success":"ignored");return res.json({received:true});}
     catch(err){metrics.observe("webhook","error");return res.sendStatus(err?.status===400?400:503);}
   });
 }
