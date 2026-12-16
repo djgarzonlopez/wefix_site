@@ -93,9 +93,17 @@ export async function migratePurchases(pool){
       next_attempt_at timestamptz NOT NULL DEFAULT now(),
       attempts integer NOT NULL DEFAULT 0 CHECK(attempts>=0),
       processed_at timestamptz,
-      CHECK((event_type LIKE 'checkout.session.%' AND charge_id IS NULL AND payment_intent IS NULL) OR
-        (event_type NOT LIKE 'checkout.session.%' AND charge_id IS NOT NULL)),
       PRIMARY KEY(stripe_account,stripe_mode,event_id)
+    );
+    -- Earlier inbox releases required a Charge on every risk event. Refund
+    -- snapshots can have a nullable Charge and PaymentIntent. Dispute and
+    -- charge.refunded references retain the original invariant.
+    ALTER TABLE wefix_stripe_events DROP CONSTRAINT IF EXISTS wefix_stripe_events_check;
+    ALTER TABLE wefix_stripe_events DROP CONSTRAINT IF EXISTS wefix_stripe_events_reference_check;
+    ALTER TABLE wefix_stripe_events ADD CONSTRAINT wefix_stripe_events_reference_check CHECK(
+      (event_type LIKE 'checkout.session.%' AND charge_id IS NULL AND payment_intent IS NULL) OR
+      event_type LIKE 'refund.%' OR
+      (event_type NOT LIKE 'checkout.session.%' AND event_type NOT LIKE 'refund.%' AND charge_id IS NOT NULL)
     );
     CREATE INDEX IF NOT EXISTS wefix_stripe_events_due_idx ON wefix_stripe_events(stripe_account,stripe_mode,next_attempt_at,received_at,event_id) WHERE processed_at IS NULL;
     CREATE INDEX IF NOT EXISTS wefix_payment_risk_purchase_idx ON wefix_payment_risk_events(purchase_id);
