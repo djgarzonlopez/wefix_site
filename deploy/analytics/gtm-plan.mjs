@@ -57,7 +57,7 @@ export function buildPlan(measurementId) {
       "Install both reviewed native consent template instances before any measurement tags; no queued browser grant.",
       "Require analytics_storage on every tag; advertising stays denied.",
       "Disable enhanced measurement, Google signals, advertising, user-provided data and automatic page views.",
-      "Approve proposed retention/cookie settings and verify the actual cookies, expiration and destination."
+      "Approve proposed retention/cookie settings and verify the actual cookies, expiration and destination.",
       "Inspect actual network payload and verify page_view, CTA intent and successful waitlist response; no automatic click/form collection.",
       "Do not publish or open source policy gate before FIX-19 approval."
     ]
