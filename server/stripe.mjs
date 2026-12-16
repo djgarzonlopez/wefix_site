@@ -3,7 +3,7 @@ import {createHmac,timingSafeEqual} from "node:crypto";
 export const API_VERSION="2026-06-24.dahlia";
 export const STRIPE_JS="https://js.stripe.com/dahlia/stripe.js";
 const fail=()=>Object.assign(new Error("Payment service unavailable"),{status:503});
-const matches=(pattern,value,max=512)=>typeof value==="string"&&value.length<=max&&pattern.test(value);
+const matches=(pattern,value,max=512)=>typeof value==="string"&&value.length<=max&&pattern.exec(value)?.[0]===value;
 const MAX_STRIPE_RESPONSE=4*1024*1024;
 async function boundedResponse(response){
   if(!response?.ok||!response.body){if(response?.body)await response.body.cancel().catch(()=>{});throw fail();}
