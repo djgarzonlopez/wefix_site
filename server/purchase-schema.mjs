@@ -81,6 +81,23 @@ export async function migratePurchases(pool){
       created_at timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY(stripe_account,stripe_mode,event_id)
     );
+    CREATE TABLE IF NOT EXISTS wefix_stripe_events (
+      stripe_account text NOT NULL,
+      stripe_mode text NOT NULL CHECK(stripe_mode IN ('test','live')),
+      event_id text NOT NULL CHECK(length(event_id)<=255),
+      event_type text NOT NULL CHECK(event_type IN ('checkout.session.completed','checkout.session.async_payment_succeeded','checkout.session.expired','charge.refunded','refund.created','refund.updated','refund.failed','charge.dispute.created','charge.dispute.updated','charge.dispute.closed','charge.dispute.funds_withdrawn','charge.dispute.funds_reinstated')),
+      object_id text NOT NULL CHECK(length(object_id)<=255),
+      charge_id text CHECK(length(charge_id)<=255),
+      payment_intent text CHECK(length(payment_intent)<=255),
+      received_at timestamptz NOT NULL DEFAULT now(),
+      next_attempt_at timestamptz NOT NULL DEFAULT now(),
+      attempts integer NOT NULL DEFAULT 0 CHECK(attempts>=0),
+      processed_at timestamptz,
+      CHECK((event_type LIKE 'checkout.session.%' AND charge_id IS NULL AND payment_intent IS NULL) OR
+        (event_type NOT LIKE 'checkout.session.%' AND charge_id IS NOT NULL)),
+      PRIMARY KEY(stripe_account,stripe_mode,event_id)
+    );
+    CREATE INDEX IF NOT EXISTS wefix_stripe_events_due_idx ON wefix_stripe_events(stripe_account,stripe_mode,next_attempt_at,received_at,event_id) WHERE processed_at IS NULL;
     CREATE INDEX IF NOT EXISTS wefix_payment_risk_purchase_idx ON wefix_payment_risk_events(purchase_id);
     CREATE INDEX IF NOT EXISTS wefix_purchases_pending_idx ON wefix_purchases(stripe_account,stripe_mode,reconcile_after) WHERE state='pending' AND session_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS wefix_purchases_unbound_idx ON wefix_purchases(stripe_account,stripe_mode,reconcile_after)
