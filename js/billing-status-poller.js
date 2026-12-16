@@ -36,7 +36,7 @@ export function statusPoller({read,onStatus,onError=()=>true,onExhausted=()=>{},
     stop,
     pause(){
       paused=true;
-      if(run?.timer!==null&&run?.timer!==undefined){cancel(run.timer);run.timer=null;}
+      if(run&&run.timer!==null){cancel(run.timer);run.timer=null;}
       run?.controller?.abort();
     },
     resume(){paused=false;if(run)queue(run);}
