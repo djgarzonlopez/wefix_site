@@ -32,7 +32,7 @@
 <tr><td><b>Technical data</b>: IP address, browser/device type, session and sign-in records, security log of actions</td><td>Keep the service secure, stop abuse and fraud, rate-limit, fix faults</td><td>Legitimate interests</td></tr>
 <tr><td><b>Reports</b>: what a reporter tells us (name, email, links, reason)</td><td>Handle takedown and abuse reports</td><td>Legal obligations; legitimate interests</td></tr>
 <tr><td><b>Waitlist email</b> (if you joined)</td><td>Tell you when WeFix opens and give your early-bird credits</td><td>Consent (Art. 6(1)(a)); you can withdraw it at any time</td></tr>
-<tr><td><b>Payment data</b> (once payments open): handled by our payment provider; we receive confirmation, amount and a reference, not your full card number</td><td>Take payment, issue invoices, meet tax law</td><td>Contract; legal obligations</td></tr>
+<tr><td><b>Payment data</b>: handled by our payment provider, Stripe; we receive confirmation, amount and a reference, not your full card number</td><td>Take payment, issue invoices, meet tax law</td><td>Contract; legal obligations</td></tr>
 <tr><td><b>Messages to support</b></td><td>Answer you</td><td>Contract; legitimate interests</td></tr>
 </table>
 <p>We <b>do not</b> use face recognition, we do not build face or biometric profiles, we do not identify the people in your photos, we do not make decisions about you by automated means that have legal or similarly significant effect, and we do not sell personal data or use your photos to advertise. A photo may of course show faces, and may reveal things like health, religion or ethnicity. We do not look for or use that information; we process the photo only to produce the result you asked for.</p>
@@ -50,7 +50,7 @@
 <tr><td>Nebius</td><td>GPU computers that run the AI on your photos. Photos are copied to a GPU server for the job through short-lived, signed links and are not kept there after the job.</td><td>{{NEBIUS_REGION}}</td></tr>
 <tr><td>UpCloud</td><td>GPU computers and storage (private; not public)</td><td>{{UPCLOUD_REGION}}</td></tr>
 <tr><td>{{EMAIL_PROVIDER}}</td><td>Sends sign-in and service emails</td><td>{{EMAIL_REGION}}</td></tr>
-<tr><td>{{PAYMENT_PROVIDER}}</td><td>Payments (when they open)</td><td>{{PAYMENT_REGION}}</td></tr>
+<tr><td>Stripe Payments Europe, Ltd.</td><td>Card and wallet payments for credits, and payment receipts. Your card details go to Stripe, not to us. Stripe is also an independent controller for some data, for example to prevent fraud (stripe.com/privacy).</td><td>Ireland (EU); some processing in the US under the EU-US Data Privacy Framework and Standard Contractual Clauses</td></tr>
 <tr><td>{{SUPPORT_PROVIDER}}</td><td>Help desk, if you contact support</td><td>{{SUPPORT_REGION}}</td></tr>
 <tr><td>Google, Microsoft, Apple, GitHub, LinkedIn, Discord, Facebook (Meta)</td><td>Only if <b>you</b> choose to sign in with them. They act as independent controllers under their own privacy policies.</td><td>See their policies</td></tr>
 </table>
@@ -73,7 +73,7 @@
 <p>You can ask to see your data, correct it, delete it, restrict or object to how we use it, and receive it in a portable form, and you can withdraw consent at any time. Most of this you can do yourself in the app (download or delete your photos, delete your account). For the rest write to {{PRIVACY_EMAIL}}; we answer within one month. You may also complain to your data protection authority ({{SUPERVISORY_AUTHORITY}}). Where we rely on legitimate interests you may object, and we will stop unless we have compelling reasons or need the data for a legal claim.</p>
 
 <h2>6. Cookies</h2>
-<p>WeFix uses only cookies that are strictly necessary, so we do not show a cookie banner: <code>mai_session</code> (keeps you signed in, up to 30 days), <code>mai_oauth</code> (protects a Google/Microsoft/Apple/… sign-in while it happens, 10 minutes) and, during private testing, <code>mai_wefix</code> (testing access). We do not use advertising or analytics cookies or trackers. {{ANALYTICS_NOTE}} If a provider such as Google or Microsoft sets its own cookies on its own sign-in page, that is covered by its policy.</p>
+<p>WeFix uses only cookies that are strictly necessary, so we do not show a cookie banner: <code>mai_session</code> (keeps you signed in, up to 30 days), <code>mai_oauth</code> (protects a Google/Microsoft/Apple/… sign-in while it happens, 10 minutes) and, during private testing, <code>mai_wefix</code> (testing access). We do not use advertising or analytics cookies or trackers. {{ANALYTICS_NOTE}} If a provider such as Google or Microsoft sets its own cookies on its own sign-in page, that is covered by its policy. Details: <a href="cookies.html">Cookie policy</a>.</p>
 
 <h2>7. Security</h2>
 <p>Passwords are not used. Sign-in links and session tokens are stored only as one-way hashes. Files are private, never public, and are reached only through short-lived signed links. Connections are encrypted (HTTPS). Staff access is limited and protected with a second factor. No system is perfectly secure; if a breach puts you at risk we will tell you and the authority as the law requires.</p>
@@ -87,7 +87,7 @@
   </div></main>
   <footer class="site-footer"><div class="wrap">
     <p class="legal">© WeFix. Company details to be added before launch.</p>
-    <nav aria-label="Footer"><a href="./">Home</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="acceptable-use.html">Acceptable use</a></nav>
+    <nav aria-label="Footer"><a href="./">Home</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="acceptable-use.html">Acceptable use</a><a href="cookies.html">Cookies</a></nav>
   </div></footer>
 </body>
 </html>
