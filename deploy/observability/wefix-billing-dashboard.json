@@ -575,6 +575,123 @@
           "placement": "bottom"
         }
       }
+    },
+    {
+      "id": 14,
+      "title": "Persisted webhook backlog",
+      "description": "Signed, admitted Stripe events awaiting completed provider reconciliation. HTTP delivery success alone is not processing success.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 56,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (payment_mode) (wefix_billing_webhook_pending{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",payment_mode=\"$payment_mode\"})",
+          "legendFormat": "{{payment_mode}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 15,
+      "title": "Oldest unprocessed webhook",
+      "description": "Age since the first durable receipt; leases and retries cannot reset it.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 56,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (payment_mode) (wefix_billing_webhook_oldest_pending_seconds{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",payment_mode=\"$payment_mode\"})",
+          "legendFormat": "{{payment_mode}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
+    },
+    {
+      "id": 16,
+      "title": "Webhook processing outcomes",
+      "description": "Completed provider checks and retry outcomes over 15 minutes. A completed check does not necessarily mean a payment was made.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "grafanacloud-prom"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 64,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome,payment_mode) (increase(wefix_billing_operations_total{job=\"wefix-website\",product=\"wefix\",environment=\"$environment\",payment_mode=\"$payment_mode\",operation=\"webhook_processing\"}[15m]))",
+          "legendFormat": "{{outcome}} / {{payment_mode}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "grafanacloud-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      }
     }
   ]
 }
