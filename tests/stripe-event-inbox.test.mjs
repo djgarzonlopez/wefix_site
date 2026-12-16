@@ -81,3 +81,33 @@ test("HTTP delivery verifies raw signature and acknowledges only persisted admis
     assert.deepEqual(admissions,[event.id]);
   }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
+
+test("refund snapshots admit nullable linkage while other risk event types still require a charge",()=>{
+  for(const intent of [null,"pi_fixture"]){
+    const refund={...event,type:"refund.created",data:{object:{id:"re_fixture",charge:null,payment_intent:intent}}};
+    assert.deepEqual(normalizeStripeEvent(refund,config),{id:event.id,type:refund.type,objectId:"re_fixture",chargeId:null,intentId:intent});
+  }
+  assert.throws(()=>normalizeStripeEvent({...event,type:"charge.dispute.created",data:{object:{id:"du_fixture",charge:null,payment_intent:"pi_fixture"}}},config),{status:400});
+  assert.throws(()=>normalizeStripeEvent({...event,type:"refund.created",data:{object:{id:"re_fixture\n",charge:null,payment_intent:"pi_fixture"}}},config),{status:400});
+});
+test("nullable refund snapshot is resolved from the exact provider Refund without guessing",async()=>{
+  const row={id,amount:100,currency:"eur",stripe_customer_id:"cus_fixture",payment_intent:"pi_fixture",state:"fulfilled"};
+  const charge={id:"ch_fixture",payment_intent:"pi_fixture",paid:true,status:"succeeded",livemode:false,amount:100,currency:"eur",amount_refunded:0,disputed:false};
+  const intent={id:"pi_fixture",customer:"cus_fixture",metadata:{wefix_purchase_id:id},livemode:false,status:"succeeded",amount_received:100,currency:"eur",latest_charge:charge};
+  const refund={id:"re_fixture",charge:null,payment_intent:intent.id,currency:"eur",amount:50,status:"pending"};
+  const snapshot={...event,type:"refund.created",data:{object:{id:refund.id,charge:null,payment_intent:intent.id}}};
+  const calls=[];
+  const pool={query:async(sql,args)=>{calls.push({sql,args});return sql.startsWith("SELECT *")?{rows:[row]}:{rowCount:1};}};
+  const provider={account:async()=>{},refund:async key=>{assert.equal(key,refund.id);return refund;},paymentIntent:async key=>{assert.equal(key,intent.id);return intent;},charge:async key=>{assert.equal(key,charge.id);return charge;}};
+  const service=s=>purchases(pool,s,config,async()=>assert.fail("no allocation"),null,"https://wefix.pics");
+  assert.equal(await service(provider).webhook(snapshot),true);
+  assert.ok(calls.some(c=>c.sql.includes("state='review'")));
+  for(const delta of [{id:"re_other"},{payment_intent:"pi_other"},{charge:"ch_other"},{amount:101},{currency:"usd"},{charge:["ch_fixture"]}]){
+    const before=calls.filter(c=>c.sql.includes("state='review'")).length;
+    await assert.rejects(service({...provider,refund:async()=>({...refund,...delta})}).webhook(snapshot),{status:409});
+    assert.equal(calls.filter(c=>c.sql.includes("state='review'")).length,before);
+  }
+  const noLink={...snapshot,data:{object:{id:refund.id,charge:null,payment_intent:null}}};
+  assert.equal(await service({...provider,refund:async()=>({...refund,payment_intent:null}),paymentIntent:async()=>assert.fail("no intent")}).webhook(noLink),false);
+  assert.equal(await service({...provider,refund:async()=>({...refund,charge:charge.id,payment_intent:null})}).webhook(noLink),true);
+});
