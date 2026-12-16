@@ -86,6 +86,7 @@ export async function migratePurchases(pool){
     CREATE INDEX IF NOT EXISTS wefix_purchases_unbound_idx ON wefix_purchases(stripe_account,stripe_mode,reconcile_after)
       WHERE state='pending' AND session_id IS NULL AND stripe_customer_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS wefix_purchases_owner_idx ON wefix_purchases(user_id,created_at DESC);
+    CREATE INDEX IF NOT EXISTS wefix_purchases_history_idx ON wefix_purchases(user_id,subject,stripe_account,stripe_mode,created_at DESC,id DESC);
     CREATE INDEX IF NOT EXISTS wefix_purchases_retry_idx ON wefix_purchases(next_attempt_at) WHERE state='paid';
   `);
 }
