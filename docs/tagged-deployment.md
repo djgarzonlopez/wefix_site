@@ -34,6 +34,29 @@ the host. No runtime secrets in images, build arguments, release artifacts,
 workflow outputs or public assets. Production credentials are streamed over
 pinned SSH stdin to the fixed, separately enrolled receiver.
 
+### Repository rename and image identity
+
+New releases use only `ghcr.io/maistudio-ltd/wefix-website` with OCI
+source `https://github.com/mAIstudio-ltd/wefix-website`, the exact reviewed
+revision and stable tag. The old `wefix_site` package is not renamed by
+GitHub repository renaming. Do not copy, retag or delete its images as
+part of this change. Before the first new release, verify that the new
+package is private and linked to this repository with the required
+Actions package write/read access (including initial package creation).
+If package creation or association is not permitted, stop for the owner;
+do not broaden token permissions or fall back to the old package.
+
+Install the new reviewed receiver before dispatching a new release. For
+an already enrolled host use the checksum-pinned maintenance procedure
+in [analytics activation and receiver upgrade](analytics-activation-runbook.md);
+for first enrolment install the reviewed receiver directly. A previously
+tracked legacy digest remains valid only when read from the root-owned
+`current.json` for local rollback; it is never accepted as a new release
+or pulled by the new receiver. Retain the previous local image and release
+bundle. Do not delete the old package or alter current.json. Use an unused
+stable tag on reviewed main containing the rename; never replay an old
+workflow to bypass the new identity check.
+
 ## Protected production environment
 
 Keep the existing application/Grafana values under the GitHub production
