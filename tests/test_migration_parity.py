@@ -1,4 +1,4 @@
-"""Freeze the original marketing contract; only two new Help Centre links."""
+"""Freeze the original marketing contract; allow reviewed Help Centre and live pricing additions."""
 import hashlib
 import pathlib
 import unittest
@@ -18,6 +18,11 @@ class MarketingParity(unittest.TestCase):
         self.assertIn(b'        <a href="/help">Help Centre</a>\n', current)
         current = current.replace(b'        <a class="help-entry" href="/help">Help Centre</a>\n', b"", 1)
         current = current.replace(b'        <a href="/help">Help Centre</a>\n', b"", 1)
+        pricing = b"        <div id=\"pack-live\" class=\"pack-live\" hidden>\n          <h3>Credit packs</h3>\n          <div class=\"pack-grid\" id=\"pack-grid\"></div>\n          <p class=\"pack-costs\" id=\"pack-costs\"></p>\n        </div>\n"
+        self.assertEqual(current.count(pricing), 1)
+        current = current.replace(pricing, b"", 1)
+        self.assertEqual(current.count(b'<li id="pack-note">'), 1)
+        current = current.replace(b'<li id="pack-note">', b'<li>', 1)
         self.assertEqual(current, original)
 
     def test_original_interactions_and_destinations(self):
@@ -25,4 +30,11 @@ class MarketingParity(unittest.TestCase):
         hook = b'      if (window.wefixAnalytics) document.dispatchEvent(new Event("wefix:waitlist-joined"));\n'
         self.assertEqual(current.count(hook), 1)
         self.assertIn(b'      if (!res.ok) throw new Error(res.status);\n      form.reset();', current)
-        self.assertEqual(git_blob(current.replace(hook, b"", 1)), "5ac1d092109658d7d9ba8286d8379129da4bdf0e")
+        pricing_config = b"// Public prices, as set in the operator page (Settings, WeFix pricing). If this fails the placeholder text stays.\nconst PRICING_URL = \"https://djgl.lol/wefix/api/pricing\";\n\n"
+        self.assertEqual(current.count(pricing_config), 1)
+        self.assertTrue(current.endswith(b"\n})();\n"))
+        marker = b"\n// ---------- live pricing ----------\n"
+        self.assertEqual(current.count(marker), 1)
+        original, pricing = current.split(marker, 1)
+        self.assertIn(b"fetch(PRICING_URL,", pricing)
+        self.assertEqual(git_blob(original.replace(pricing_config, b"", 1).replace(hook, b"", 1)), "5ac1d092109658d7d9ba8286d8379129da4bdf0e")

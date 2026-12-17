@@ -7,6 +7,9 @@ const APP_URL = "https://djgl.lol/wefix";
 // While empty, the section is shown but the form is disabled ("Opening soon").
 const WAITLIST_URL = "https://djgl.lol/wefix/api/waitlist";
 
+// Public prices, as set in the operator page (Settings, WeFix pricing). If this fails the placeholder text stays.
+const PRICING_URL = "https://djgl.lol/wefix/api/pricing";
+
 // ?theme=warm switches to palette B (navy / peach / sand) for comparing.
 (function theme() {
   const t = new URLSearchParams(location.search).get("theme");
@@ -114,4 +117,43 @@ tabs.forEach((tab, i) => {
       status.textContent = "That didn't go through. Check your connection and try again.";
     } finally { button.disabled = false; }
   });
+})();
+
+// ---------- live pricing ----------
+(function pricing() {
+  const box = document.getElementById("pack-live");
+  if (!box || !PRICING_URL || !window.fetch) return;
+  const eur = (n, d) => "€" + Number(n).toLocaleString("en-IE", { minimumFractionDigits: d, maximumFractionDigits: d });
+  const credits = (n) => n + (n === 1 ? " credit" : " credits");
+  fetch(PRICING_URL, { headers: { Accept: "application/json" } })
+    .then((r) => (r.ok ? r.json() : Promise.reject()))
+    .then((p) => {
+      const packs = Array.isArray(p.packs) ? p.packs.filter((k) => k && k.credits > 0 && k.price_eur >= 0) : [];
+      if (!packs.length) return;
+      const grid = document.getElementById("pack-grid");
+      packs.forEach((k) => {
+        const card = document.createElement("div");
+        card.className = "pack-card";
+        const name = document.createElement("b"); name.textContent = k.name;
+        const price = document.createElement("span"); price.className = "pack-price"; price.textContent = eur(k.price_eur, 2);
+        const small = document.createElement("small"); small.textContent = credits(k.credits) + " · " + eur(k.price_eur / k.credits, 3) + " per credit";
+        card.append(name, price, small);
+        grid.appendChild(card);
+      });
+      const c = p.costs || {};
+      if ([c.upscale, c.restore, c.both].every((n) => Number.isInteger(n) && n >= 0)) {
+        document.getElementById("pack-costs").textContent =
+          "Upscale " + credits(c.upscale) + ". Restore " + credits(c.restore) + ". Restore and upscale together " + credits(c.both) + ".";
+      }
+      const note = document.getElementById("pack-note");
+      if (note) note.textContent = "Upscaling, restoration and both together use the same credits. Prices include VAT.";
+      const row = document.querySelector("#pricing .price-row:nth-child(2) .price");
+      if (row) {
+        const low = Math.min(...packs.map((k) => k.price_eur / k.credits));
+        row.textContent = "from " + eur(low, 3) + " ";
+        const sm = document.createElement("small"); sm.textContent = "per credit"; row.appendChild(sm);
+      }
+      box.hidden = false;
+    })
+    .catch(() => {});
 })();
