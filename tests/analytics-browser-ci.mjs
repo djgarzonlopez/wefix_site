@@ -35,6 +35,11 @@ await context.route("**/*",async route=>{
     requests++;
     return route.fulfill({contentType:"application/javascript",body:"window.__mockGtmLoaded=true;"});
   }
+  if(u.href==="https://djgl.lol/wefix/api/pricing"){
+    assert.equal(req.method(),"GET");
+    assert.equal(req.postData(),null);
+    return route.fulfill({headers:{"access-control-allow-origin":origin},contentType:"application/json",body:JSON.stringify({packs:[],costs:{}})});
+  }
   if(u.href==="https://djgl.lol/wefix/api/waitlist"){
     return route.fulfill({status:fail?503:200,headers:{"access-control-allow-origin":origin},contentType:"application/json",body:JSON.stringify({ok:!fail})});
   }
