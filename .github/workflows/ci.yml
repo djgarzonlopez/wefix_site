@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   checks:
-    name: CI
+    name: Hosted integration
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -48,16 +48,12 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm run check
       - run: npm test
       - name: PostgreSQL commerce acceptance
         env:
           WEFIX_COMMERCE_CI_DATABASE: postgresql://wefix:wefix@localhost:5432/wefix
         run: node --test tests/commerce-postgres-ci.mjs tests/stripe-event-postgres-ci.mjs
-      - run: python3 -m unittest discover -s tests -p 'test_log*.py'
       - run: docker run --rm -v "$PWD/deploy/observability/config.alloy:/etc/alloy/config.alloy:ro" grafana/alloy:v1.16.1 validate /etc/alloy/config.alloy
-      - run: sh -n deploy/observability/activate.sh
-      - run: npm audit --omit=dev --audit-level=high
       - run: npm run migrate:auth
       - name: Runtime and Google OAuth initiation smoke
         run: |
@@ -83,10 +79,6 @@ jobs:
           curl -fsS -X POST -H 'Origin: http://localhost:3000' -H 'Content-Type: application/json' -d '{"provider":"google","callbackURL":"/help/conversations"}' http://localhost:3000/api/auth/sign-in/social > /tmp/wefix-google.json
           node -e 'const r=require("/tmp/wefix-google.json");const u=new URL(r.url);if(u.origin!=="https://accounts.google.com"||u.searchParams.get("redirect_uri")!=="http://localhost:3000/api/auth/callback/google")process.exit(1)'
 
-      - name: Validate release input and deployment contract
-        run: |
-          python3 -m unittest discover -s tests -p 'test_release*.py'
-          python3 -m unittest discover -s tests -p 'test_migration_parity.py'
       - name: Prepare disposable browser test tooling
         run: |
           set -Eeuo pipefail
@@ -101,3 +93,36 @@ jobs:
         run: |
           set -Eeuo pipefail
           bash tests/website-compose-ci.sh
+  static:
+    name: Static checks
+    runs-on: ${{ fromJSON(vars.RT_LINUX_CI_RUNNER || '["ubuntu-24.04"]') }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: python3 -m unittest discover -s tests -p 'test_log*.py'
+      - run: sh -n deploy/observability/activate.sh
+      - run: npm audit --omit=dev --audit-level=high
+      - name: Validate release input and deployment contract
+        run: |
+          python3 -m unittest discover -s tests -p 'test_release*.py'
+          python3 -m unittest discover -s tests -p 'test_migration_parity.py'
+  gate:
+    name: CI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    if: ${{ always() }}
+    needs: [static, checks]
+    steps:
+      - name: Require both CI lanes
+        env:
+          STATIC_RESULT: ${{ needs.static.result }}
+          INTEGRATION_RESULT: ${{ needs.checks.result }}
+        run: test "$STATIC_RESULT" = success && test "$INTEGRATION_RESULT" = success
