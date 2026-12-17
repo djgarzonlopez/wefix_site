@@ -6,7 +6,7 @@ COPY server ./server
 COPY assets ./assets
 COPY css ./css
 COPY js ./js
-COPY index.html privacy.html terms.html acceptable-use.html 404.html robots.txt sitemap.xml ./
+COPY index.html privacy.html terms.html acceptable-use.html cookies.html 404.html robots.txt sitemap.xml ./
 ARG RELEASE_TAG=v0.0.0
 ARG RELEASE_SHA=0000000000000000000000000000000000000000
 LABEL org.opencontainers.image.version=$RELEASE_TAG org.opencontainers.image.revision=$RELEASE_SHA

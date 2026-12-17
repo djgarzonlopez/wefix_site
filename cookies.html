@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Cookie policy (draft) | WeFix</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/styles.css">
+  <style>.legal-page table{border-collapse:collapse;width:100%;font-size:.95rem}.legal-page th,.legal-page td{border:1px solid var(--line,#c9d0de);padding:.5rem .6rem;text-align:left;vertical-align:top}.legal-page td,.legal-page th{color:var(--ink-2)}</style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header"><div class="wrap">
+    <a class="brand" href="./" aria-label="WeFix home"><img src="assets/wordmark.svg" width="106" height="40" alt="WeFix"></a>
+  </div></header>
+  <main id="main" class="legal-page"><div class="wrap">
+    <h1>Cookie policy</h1>
+    <p class="draft-banner">Draft for lawyer review. It is not yet in force. Fill every {{PLACEHOLDER}} and remove this box before launch.</p>
+    <p>WeFix, run by {{OPERATOR_NAME}} · Version {{LEGAL_VERSION}} · Last updated {{LEGAL_DATE}}</p>
+
+<p>WeFix uses cookies and browser storage to provide requested services. We do not use advertising cookies. Section 1 describes the draft necessary-cookie inventory. Optional analytics are not currently active on the independent website; section 2 describes the proposed consent-based approach. This page adds detail to section 6 of the <a href="privacy.html">Privacy policy</a>.</p>
+
+<h2>1. Necessary cookies on wefix.pics (draft inventory)</h2>
+<p>The independent website uses Better Auth for sign-in. These cookies support account access and security, not analytics.</p>
+<table>
+<tr><th>Name</th><th>What it does</th><th>How long</th></tr>
+<tr><td><code>__Secure-wefix.state</code></td><td>Protects the Google sign-in request and links the response to your browser.</td><td>5 minutes</td></tr>
+<tr><td><code>__Secure-wefix.session_token</code> (expected; verify at completed sign-in)</td><td>Keeps you signed in to your account.</td><td>Configured session lifetime: 7 days, renewed on activity according to the session policy, or until revoked.</td></tr>
+</table>
+<p>The OAuth state cookie has been observed in a disposable production-image test. Account cookies are configured for secure connections, HttpOnly access, SameSite=Lax and host-only scope. Confirm the full sign-in, session renewal and sign-out inventory before launch. The incumbent photo tool on a different origin uses its own cookies and requires separate inventory and disclosure; the above table does not describe that tool.</p>
+
+<h2>2. Analytics, only if you agree</h2>
+<p>If optional analytics are approved and enabled on wefix.pics, we will ask for your choice before loading Google Analytics. The proposed preference cookie, <code>__Host-wefix_analytics_v1</code>, remembers only "accepted" or "rejected" for 180 days. If you accept, Google Analytics may set cookies such as <code>_ga</code> and <code>_ga_…</code>. Their exact names, purposes and expiry must be confirmed before activation. You can change your choice through Cookie settings on this page, the landing page or the <a href="privacy.html">Privacy policy</a> page. Withdrawal stops new application events and attempts to remove the known analytics cookies; if your browser blocks preference changes, we will tell you. Rejecting analytics does not stop you using WeFix. {{ANALYTICS_NOTE}}</p>
+
+<h2>3. Browser storage</h2>
+<p>The independent website uses browser session storage for checkout recovery. It retains the purchase attempt and its recovery identifiers so that, if your connection drops, it can check the existing purchase rather than start another charge. The storage key is scoped to the payment account, mode and customer scope. This information is not used for analytics or advertising. Review the actual checkout cleanup and Stripe storage before launch; the separate photo tool's storage requires its own inventory.</p>
+
+<h2>4. Other sites</h2>
+<p>When you buy credits you pay on Stripe's secure page, which sets its own cookies to take the payment and prevent fraud. If you sign in with a provider such as Google, Microsoft or Apple, it sets its own cookies on its own pages. Their cookie and privacy policies apply there (for Stripe: stripe.com/cookie-settings).</p>
+
+<h2>5. Controlling cookies</h2>
+<p>You can block or delete cookies in your browser settings. If you block the cookies in section 1, you cannot sign in to WeFix.</p>
+
+<h2>6. Contact</h2>
+<p>{{OPERATOR_NAME}}, {{OPERATOR_ADDRESS}} · {{CONTACT_EMAIL}}</p>
+
+  </div></main>
+  <footer class="site-footer"><div class="wrap">
+    <p class="legal">© WeFix. Company details to be added before launch.</p>
+    <nav aria-label="Footer"><a href="./">Home</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="acceptable-use.html">Acceptable use</a><a href="cookies.html">Cookies</a></nav>
+  </div></footer>
+</body>
+</html>

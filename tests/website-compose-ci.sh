@@ -21,6 +21,7 @@ GOOGLE_CLIENT_SECRET=ci-only-not-a-real-google-client-secret
 POSTGRES_PASSWORD=ci-fixture-password
 DATABASE_URL=postgresql://wefix:ci-fixture-password@db:5432/wefix
 MAI_LOGS_ENVIRONMENT=production
+GTM_CONTAINER_ID=GTM-KP4VPD6Z
 CHATWOOT_BASE_URL=https://support.rogueterrapin.io
 CHATWOOT_HELP_CENTRE_PORTAL_SLUG=wefix
 STRIPE_MODE=test
@@ -48,5 +49,9 @@ test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/")" = 200
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/help/conversations")" = 303
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$base/metrics")" = 404
 python3 -I tests/website-http-ci.py
+node tests/website-cookie-ci.mjs
+# Verify the fixture actually reaches the container before testing the closed gate.
+"${compose[@]}" exec -T website node -e 'if(process.env.NODE_ENV!=="production"||process.env.GTM_CONTAINER_ID!=="GTM-KP4VPD6Z")process.exit(1)'
+node tests/analytics-image-ci.mjs
 node tests/website-browser-ci.mjs
 echo WEBSITE_PRODUCTION_IMAGE_ACCEPTANCE=PASS

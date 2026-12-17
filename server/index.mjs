@@ -4,7 +4,7 @@ import {createHmac,timingSafeEqual,randomUUID} from "node:crypto";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
 import {readFile} from "node:fs/promises";
-import {analyticsPage,analyticsCsp,renderAnalytics} from "./analytics.mjs";
+import {analyticsPage,websiteCsp,renderAnalytics} from "./analytics.mjs";
 import {auth,pool,identity,nativeEmailEnabled} from "./auth.mjs";
 import {origin,required,releaseIdentity,validateReleaseIdentity,isProduction} from "./config.mjs";
 validateReleaseIdentity();
@@ -36,14 +36,11 @@ app.use((req,res,next)=>{
   const requestId=randomUUID();
   res.locals.requestId=requestId;
   res.set("X-Request-ID",requestId);
-  // Retain the incumbent public waitlist only on the marketing page.
-  const legacyWaitlist=req.path==="/"||req.path==="/index.html"?" https://djgl.lol/wefix/api/waitlist https://djgl.lol/wefix/api/pricing":"";
   const analytics=analyticsPage({production:isProduction,path:req.path,search:req.originalUrl.includes("?")?"?":""},req.headers.cookie);
   res.locals.analytics=analytics;
-  const gaCsp=analyticsCsp(analytics);
-  if(analytics.containerId)res.set("Cache-Control","private, no-store");
+  if(analytics.preferences)res.set("Cache-Control","private, no-store");
   res.set({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Permissions-Policy":"camera=(), microphone=(), geolocation=()",
-    "Content-Security-Policy":"default-src 'self'; script-src 'self'"+gaCsp.script+"; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:"+gaCsp.image+"; font-src 'self'; connect-src 'self'"+legacyWaitlist+gaCsp.connect+"; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'"});
+    "Content-Security-Policy":websiteCsp(req.path,analytics)});
   res.on("finish",()=>{
     if(req.path==="/metrics"||req.path.startsWith("/metrics/")||req.path==="/healthz"||req.path==="/readyz"||req.path.startsWith("/health/"))return;
     const line=telemetry.observe(group,res.statusCode,performance.now()-started,logsConfigured(),requestId);
@@ -254,11 +251,12 @@ app.post("/metrics/events",(req,res)=>{
   res.type("application/json").send(telemetry.drain());
 });
 for(const p of ["/assets","/css","/js"]) app.use(p,express.static(path.join(root,p.slice(1)),{dotfiles:"deny",index:false,redirect:false}));
-for(const file of ["privacy.html","terms.html","acceptable-use.html","robots.txt","sitemap.xml","404.html"])app.get("/"+file,(_req,res)=>res.sendFile(path.join(root,file)));
-app.get(["/","/index.html"],async(_req,res)=>{
+for(const file of ["terms.html","acceptable-use.html","robots.txt","sitemap.xml","404.html"])app.get("/"+file,(_req,res)=>res.sendFile(path.join(root,file)));
+app.get(["/","/index.html","/privacy.html","/cookies.html"],async(req,res)=>{
   const page=res.locals.analytics;
-  if(!page.containerId)return res.sendFile(path.join(root,"index.html"));
-  const html=await readFile(path.join(root,"index.html"),"utf8");
+  const file=req.path==="/cookies.html"?"cookies.html":req.path==="/privacy.html"?"privacy.html":"index.html";
+  if(!page.preferences)return res.sendFile(path.join(root,file));
+  const html=await readFile(path.join(root,file),"utf8");
   return res.type("html").send(renderAnalytics(html,page));
 });
 app.use((req,res)=>{

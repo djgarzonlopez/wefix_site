@@ -1,6 +1,9 @@
 import importlib.util
 import pathlib
 import unittest
+import json
+import subprocess
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("wefix_release", ROOT/"deploy/website/release.py")
@@ -59,9 +62,28 @@ class ReleaseContract(unittest.TestCase):
             self.assertIn("GTM_CONTAINER_ID=" + value + "\n", out["website.env"])
             self.assertNotIn("GTM_CONTAINER_ID", out["observability.env"])
             self.assertNotIn("GTM_CONTAINER_ID", out["logs.env"])
-        for value in ("wrong", "GTM-A\nBAD=1", "GTM-<script>"):
+        for value in ("wrong", "GTM-A\nBAD=1", "GTM-<script>", "GTM-583CV4N8", "GTM-OTHER123"):
             with self.assertRaises(release.Hold):
                 release.validate_config({**fixture(), "GTM_CONTAINER_ID": value})
+
+    def test_wire_compatibility_and_optional_gtm(self):
+        for value in (None, "", "GTM-KP4VPD6Z"):
+            with self.subTest(value=value):
+                env = fixture()
+                if value is not None:
+                    env["GTM_CONTAINER_ID"] = value
+                env.update(RELEASE_TAG="v1.0.0", RELEASE_SHA="a"*40,
+                           WEFIX_IMAGE=release.REPOSITORY+"@sha256:"+"b"*64,
+                           REGISTRY_USER="github-actions[bot]", REGISTRY_TOKEN="x"*64)
+                result = subprocess.run([sys.executable, "-I", str(ROOT/"deploy/website/release.py"), "--emit"],
+                                        cwd=ROOT, env=env, capture_output=True, check=True)
+                payload = json.loads(result.stdout)
+                self.assertEqual(set(payload["config"]), set(fixture()) | ({"GTM_CONTAINER_ID"} if value else set()))
+                release.validate_payload(payload)
+                rendered = release.render_config(payload["config"])
+                self.assertIn("GTM_CONTAINER_ID="+(value or "")+"\n", rendered["website.env"])
+                self.assertNotIn("GTM_CONTAINER_ID", rendered["logs.env"])
+                self.assertNotIn("GTM_CONTAINER_ID", rendered["observability.env"])
 
     def test_bad_values_are_rejected_without_echoing_secrets(self):
         for k,v in [
@@ -97,6 +119,32 @@ class ReleaseContract(unittest.TestCase):
         with self.assertRaises(release.Hold):
             release.validate_payload(payload)
 
+    def test_renamed_release_identity_and_legacy_rollback_boundary(self):
+        r = {"tag":"v1.0.0","sha":"a"*40,"image":"ghcr.io/maistudio-ltd/wefix-website@sha256:"+"b"*64}
+        release.validate_release(r)
+        legacy = {**r, "image":"ghcr.io/maistudio-ltd/wefix_site@sha256:"+"c"*64}
+        release.validate_release(legacy, previously_installed=True)
+        for candidate in (legacy, {**r, "image":r["image"].replace("wefix-website", "other")}):
+            with self.assertRaises(release.Hold):
+                release.validate_release(candidate)
+            with self.assertRaises(release.Hold):
+                release.validate_payload({"release":candidate,"config":fixture(),
+                    "files":{p:(ROOT/p).read_text() for p in release.BUNDLE},
+                    "registry":{"user":"github-actions[bot]","token":"x"*64}})
+        with self.assertRaises(release.Hold):
+            release.validate_release({**legacy, "image":release.LEGACY_REPOSITORY+":latest"}, previously_installed=True)
+        labels = {"org.opencontainers.image.source":"https://github.com/mAIstudio-ltd/wefix-website",
+                  "org.opencontainers.image.revision":r["sha"],
+                  "org.opencontainers.image.version":r["tag"]}
+        release.verify_image_labels(r, labels)
+        for key, value in (("org.opencontainers.image.source","https://github.com/mAIstudio-ltd/wefix_site"),
+                           ("org.opencontainers.image.revision","d"*40),
+                           ("org.opencontainers.image.version","v1.0.1")):
+            with self.assertRaises(release.Hold):
+                release.verify_image_labels(r, {**labels, key:value})
+        with self.assertRaises(release.Hold):
+            release.verify_image_labels(legacy, labels)
+
     def test_workflow_boundary(self):
         ci=(ROOT/".github/workflows/ci.yml").read_text()
         deploy=(ROOT/".github/workflows/deploy-production.yml").read_text()
@@ -113,3 +161,6 @@ class ReleaseContract(unittest.TestCase):
         self.assertNotIn("environment:\n",deploy.split("\n  deploy:",1)[0])
         self.assertIn("environment:\n      name: production",deploy)
         self.assertIn("persist-credentials: false",deploy)
+        self.assertEqual(deploy.count(release.REPOSITORY), 4)
+        self.assertIn("org.opencontainers.image.source="+release.SOURCE, deploy)
+        self.assertNotIn(release.LEGACY_REPOSITORY, deploy)

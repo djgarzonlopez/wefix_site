@@ -54,7 +54,7 @@ jobs:
           SHA: ${{ steps.release.outputs.release_sha }}
         run: |
           set -Eeuo pipefail
-          ref="ghcr.io/maistudio-ltd/wefix_site:$SHA"
+          ref="ghcr.io/maistudio-ltd/wefix-website:$SHA"
           if docker manifest inspect "$ref" >/dev/null 2>"$RUNNER_TEMP/wefix-manifest.err"; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
           elif grep -Eiq '(^|: )(manifest unknown|no such manifest|name unknown)(:|$)' "$RUNNER_TEMP/wefix-manifest.err"; then
@@ -70,12 +70,12 @@ jobs:
           context: .
           platforms: linux/amd64
           push: true
-          tags: ghcr.io/maistudio-ltd/wefix_site:${{ steps.release.outputs.release_sha }}
+          tags: ghcr.io/maistudio-ltd/wefix-website:${{ steps.release.outputs.release_sha }}
           build-args: |
             RELEASE_TAG=${{ steps.release.outputs.release_tag }}
             RELEASE_SHA=${{ steps.release.outputs.release_sha }}
           labels: |
-            org.opencontainers.image.source=https://github.com/mAIstudio-ltd/wefix_site
+            org.opencontainers.image.source=https://github.com/mAIstudio-ltd/wefix-website
             org.opencontainers.image.revision=${{ steps.release.outputs.release_sha }}
             org.opencontainers.image.version=${{ steps.release.outputs.release_tag }}
           provenance: true
@@ -83,8 +83,8 @@ jobs:
       - id: image
         uses: shtu84/rogueterrapin-ci-workflows/actions/verify-immutable-image@573f7f411fd64262e0fe952b7ed3a00d93364b1d
         with:
-          image-tag: ghcr.io/maistudio-ltd/wefix_site:${{ steps.release.outputs.release_sha }}
-          expected-repository: ghcr.io/maistudio-ltd/wefix_site
+          image-tag: ghcr.io/maistudio-ltd/wefix-website:${{ steps.release.outputs.release_sha }}
+          expected-repository: ghcr.io/maistudio-ltd/wefix-website
           expected-revision: ${{ steps.release.outputs.release_sha }}
           expected-version: ${{ steps.release.outputs.release_tag }}
 

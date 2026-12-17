@@ -1,6 +1,6 @@
 // Explicitly started by the website runtime. Importing has no side effects.
 export function billingWorker({config,service,intervalMs=15000,batchSize=10,metrics,onError=()=>{}}){
-  if(!["test","live"].includes(config?.mode)||typeof service?.reconcilePendingOne!=="function"||typeof service?.retryOne!=="function"||typeof service?.reconcileRiskOne!=="function"||
+  if(!["test","live"].includes(config?.mode)||typeof service?.reconcilePendingOne!=="function"||typeof service?.retryOne!=="function"||typeof service?.reconcileRiskOne!=="function"||typeof service?.reconcileWebhookOne!=="function"||
     !Number.isSafeInteger(intervalMs)||intervalMs<1000||intervalMs>300000||
     !Number.isSafeInteger(batchSize)||batchSize<1||batchSize>50)throw Error("Invalid billing worker configuration");
   let running=false,timer=null,active=null;
@@ -8,14 +8,16 @@ export function billingWorker({config,service,intervalMs=15000,batchSize=10,metr
     // Report each completed queue iteration, not the whole batch: a busy batch can
     // legitimately take much longer than an individual iteration of requests.
     for(let i=0;i<batchSize&&running;i++){
-      let healthy=true,paid=false,pending=false,risk=false;
+      let healthy=true,paid=false,pending=false,risk=false,webhook=false;
+      try{webhook=await service.reconcileWebhookOne();}catch{healthy=false;onError("webhook_processing");}
+      if(!running)break;
       try{paid=await service.retryOne();}catch{healthy=false;onError("credit_fulfilment");}
       if(!running)break;
       try{pending=await service.reconcilePendingOne();}catch{healthy=false;onError("payment_reconciliation");}
       if(!running)break;
       try{risk=await service.reconcileRiskOne();}catch{healthy=false;onError("risk_reconciliation");}
       if(running)metrics?.workerCycle(healthy);
-      if(!paid&&!pending&&!risk)break;
+      if(!paid&&!pending&&!risk&&!webhook)break;
     }
   }
   function tick(){

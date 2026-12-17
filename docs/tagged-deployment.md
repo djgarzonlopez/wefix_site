@@ -34,6 +34,29 @@ the host. No runtime secrets in images, build arguments, release artifacts,
 workflow outputs or public assets. Production credentials are streamed over
 pinned SSH stdin to the fixed, separately enrolled receiver.
 
+### Repository rename and image identity
+
+New releases use only `ghcr.io/maistudio-ltd/wefix-website` with OCI
+source `https://github.com/mAIstudio-ltd/wefix-website`, the exact reviewed
+revision and stable tag. The old `wefix_site` package is not renamed by
+GitHub repository renaming. Do not copy, retag or delete its images as
+part of this change. Before the first new release, verify that the new
+package is private and linked to this repository with the required
+Actions package write/read access (including initial package creation).
+If package creation or association is not permitted, stop for the owner;
+do not broaden token permissions or fall back to the old package.
+
+Install the new reviewed receiver before dispatching a new release. For
+an already enrolled host use the checksum-pinned maintenance procedure
+in [analytics activation and receiver upgrade](analytics-activation-runbook.md);
+for first enrolment install the reviewed receiver directly. A previously
+tracked legacy digest remains valid only when read from the root-owned
+`current.json` for local rollback; it is never accepted as a new release
+or pulled by the new receiver. Retain the previous local image and release
+bundle. Do not delete the old package or alter current.json. Use an unused
+stable tag on reviewed main containing the rename; never replay an old
+workflow to bypass the new identity check.
+
 ## Protected production environment
 
 Keep the existing application/Grafana values under the GitHub production
@@ -171,3 +194,15 @@ See [migration parity](migration-parity.md) for the incumbent landing-page contr
 ## Stripe on the first website release
 
 The existing protected `production` environment supplies STRIPE_MODE, STRIPE_ACCOUNT_ID, STRIPE_PUBLISHABLE_KEY, WEFIX_CREDIT_PACKAGES as variables and STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET as secrets. The enrolled root receiver must be the reviewed version supporting this expanded exact inventory; do not install the older receiver. The first release accepts only the WeFix test account. The same website mounts billing and starts reconciliation; test credit receipts are stored locally, never granted to the incumbent processing service. Live payment admission and the native processing cutover require separate review and deployment credential inventory updates. The current incumbent photo tool remains unchanged. Use `/billing/checkout` for authenticated UAT, `/billing/history` for history, and `https://wefix.pics/api/stripe/webhook` for account-only snapshot events pinned to 2026-06-24.dahlia. Register the webhook in test mode and place its signing secret in the protected environment before deploying. Public DNS/edge and actual signed event delivery still require acceptance.
+
+Follow the [Stripe test-mode acceptance runbook](stripe-sandbox-uat.md) for the read-only catalogue and purchase evidence commands, two-user browser acceptance, verified test webhook delivery and Grafana admission. All billing alerts stay paused until that operational acceptance; passing CI or private readiness alone is not payment acceptance.
+
+## WeFix analytics runtime configuration (FIX-55)
+
+The protected production variable GTM_CONTAINER_ID is optional. With no ID,
+the sender retains the original Stripe-capable payload inventory. Before
+sending a nonempty ID, verify the enrolled root receiver supports that key;
+install only the reviewed replacement via the trusted operator channel.
+See [analytics activation and receiver upgrade](analytics-activation-runbook.md)
+for the one-time maintenance procedure, policy gate, acceptance and rollback.
+No analytics deployment bypasses the existing tagged-release controls.

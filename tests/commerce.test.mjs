@@ -107,7 +107,7 @@ test("purchase history and status expose only customer-safe fields",async()=>{
   const svc=purchases(pool,{},config,null,null,"https://wefix.pics");
   const expected={id,packageId:"small",credits:100,amount:500,currency:"eur",state:"fulfilled",createdAt:row.created_at};
   assert.deepEqual(await svc.status(id,user),expected);
-  assert.deepEqual(await svc.history(user),[expected]);
+  assert.deepEqual(await svc.history(user),{items:[expected],nextCursor:null});
 });
 
 test("pending reconciliation is scoped, leased and recovers a paid session",async()=>{
@@ -157,17 +157,20 @@ test("expiry requires matching provider evidence and cannot overwrite a paid row
 });
 
 test("receipt ownership and provider evidence are checked before exposing a hosted link",async()=>{
-  const user={id:"customer",subject:"subject"},row={...p,user_id:user.id,state:"fulfilled",payment_intent:"pi_example"};
-  const charge={payment_intent:row.payment_intent,paid:true,status:"succeeded",amount:p.amount,currency:p.currency,livemode:false,receipt_url:"https://pay.stripe.com/receipts/example"};
-  const intent={id:row.payment_intent,status:"succeeded",livemode:false,metadata:{wefix_purchase_id:id},amount_received:p.amount,currency:p.currency,latest_charge:charge};
-  const pool={query:async(sql,args)=>({rows:args[1]===user.id?[row]:[]})};
+  const user={id:"customer",subject:"subject"},row={...p,user_id:user.id,state:"fulfilled",payment_intent:"pi_example",stripe_customer_id:"cus_example"};
+  const charge={id:"ch_example",customer:"cus_example",payment_intent:row.payment_intent,paid:true,status:"succeeded",amount:p.amount,currency:p.currency,livemode:false,receipt_url:"https://pay.stripe.com/receipts/example"};
+  const intent={id:row.payment_intent,customer:"cus_example",status:"succeeded",livemode:false,metadata:{wefix_purchase_id:id},amount_received:p.amount,currency:p.currency,latest_charge:charge};
+  let limited=false;
+  const pool={query:async(sql,args)=>sql.startsWith("INSERT INTO wefix_checkout_limits")?{rowCount:limited?0:1}:{rows:args[1]===user.id?[row]:[]}};
   let accesses=0;
   const stripe={account:async()=>{accesses++;},paymentIntent:async()=>intent};
   const svc=purchases(pool,stripe,config,null,null,"https://wefix.pics");
   await assert.rejects(svc.receipt(id,{...user,id:"other"}),{status:404});
   assert.equal(accesses,0);
   assert.deepEqual(await svc.receipt(id,user),{url:charge.receipt_url});
-  for(const delta of [{receipt_url:"https://pay.stripe.com.evil.invalid/receipts/example"},{receipt_url:"https://pay.stripe.com/other"},{paid:false},{amount:1},{payment_intent:"pi_other"}]){
+  limited=true;const before=accesses;await assert.rejects(svc.receipt(id,user),{status:429});assert.equal(accesses,before);limited=false;
+  await assert.rejects(purchases(pool,{...stripe,paymentIntent:async()=>({...intent,customer:"cus_other"})},config,null,null,"https://wefix.pics").receipt(id,user),{status:409});
+  for(const delta of [{receipt_url:"https://pay.stripe.com.evil.invalid/receipts/example"},{receipt_url:"https://pay.stripe.com/other"},{paid:false},{amount:1},{payment_intent:"pi_other"},{id:"bad"},{customer:"cus_other"}]){
     const invalid=purchases(pool,{...stripe,paymentIntent:async()=>({...intent,latest_charge:{...charge,...delta}})},config,null,null,"https://wefix.pics");
     await assert.rejects(invalid.receipt(id,user));
   }

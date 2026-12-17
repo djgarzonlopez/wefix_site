@@ -3,6 +3,8 @@ import {randomUUID} from "node:crypto";
 import {paidSession} from "./stripe.mjs";
 import {checkoutMatches,findUnboundCheckout} from "./checkout-recovery.mjs";
 import {inspectPaymentRisk,holdPaymentRisk,riskReconciler} from "./payment-risk.mjs";
+import {stripeEventInbox} from "./stripe-event-inbox.mjs";
+import {resolveStripeCustomer} from "./customer-recovery.mjs";
 const error=(status)=>Object.assign(new Error("Purchase could not be completed"),{status});
 export function purchases(pool,stripe,config,allocate,provision,origin,observe=()=>{}){
   const scope=[config.account,config.mode];
@@ -47,13 +49,7 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
       [user.id,user.subject,...scope,randomUUID(),p.email]);
     const row=(await pool.query("SELECT * FROM wefix_stripe_customers WHERE user_id=$1 AND stripe_account=$2 AND stripe_mode=$3",[user.id,...scope])).rows[0];
     if(!row||row.subject!==user.subject)throw error(409);
-    // Never recreate an ambiguously provisioned customer after the provider's
-    // idempotency retention window. A verified existing ID can be reused.
-    if(!row.customer_id&&Date.now()-new Date(row.created_at).getTime()>=23*3600000)throw error(409);
-    const customer=row.customer_id?await stripe.customer(row.customer_id):await stripe.createCustomer(row);
-    if(!/^cus_[A-Za-z0-9]+$/.test(customer?.id||"")||customer.deleted||
-      customer.livemode!==(config.mode==="live")||customer.metadata?.wefix_customer_ref!==row.reference||
-      (row.customer_id&&row.customer_id!==customer.id))throw error(409);
+    const customer=await resolveStripeCustomer(stripe,row,config.mode);
     const saved=await pool.query("UPDATE wefix_stripe_customers SET customer_id=$5 WHERE user_id=$1 AND subject=$2 AND stripe_account=$3 AND stripe_mode=$4 AND (customer_id IS NULL OR customer_id=$5)",[user.id,user.subject,...scope,customer.id]);
     if(saved.rowCount!==1)throw error(409);
     const attached=await pool.query("UPDATE wefix_purchases SET stripe_customer_id=$2 WHERE id=$1 AND state='pending' AND customer_identity_required AND session_id IS NULL AND (stripe_customer_id IS NULL OR stripe_customer_id=$2)",[p.id,customer.id]);
@@ -194,19 +190,33 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     if(current.state==="pending")throw error(409);
     return publicPurchase(current);
   }
-  async function history(user){
-    const result=await pool.query("SELECT * FROM wefix_purchases WHERE user_id=$1 AND subject=$2 AND stripe_account=$3 AND stripe_mode=$4 ORDER BY created_at DESC,id DESC LIMIT 50",
-      [user.id,user.subject,...scope]);
-    return result.rows.map(publicPurchase);
+  async function history(user,cursor=null){
+    if(cursor!==null){
+      // A cursor is a purchase UUID, not a browser-supplied timestamp.
+      // Resolve ownership before paging and retain PostgreSQL microseconds.
+      await owned(cursor,user);
+    }
+    const result=await pool.query(`SELECT * FROM wefix_purchases
+      WHERE user_id=$1 AND subject=$2 AND stripe_account=$3 AND stripe_mode=$4
+        AND ($5::uuid IS NULL OR (created_at,id)<(
+          SELECT created_at,id FROM wefix_purchases
+          WHERE id=$5 AND user_id=$1 AND subject=$2 AND stripe_account=$3 AND stripe_mode=$4
+        ))
+      ORDER BY created_at DESC,id DESC LIMIT 51`,[user.id,user.subject,...scope,cursor]);
+    const rows=result.rows.slice(0,50);
+    return {items:rows.map(publicPurchase),nextCursor:result.rows.length>50?rows.at(-1).id:null};
   }
   async function receipt(id,user){
     const p=await owned(id,user);
     if(!["paid","fulfilled"].includes(p.state)||!/^pi_[A-Za-z0-9]+$/.test(p.payment_intent||""))throw error(404);
+    await consumeBudget(pool,user.id);
     await stripe.account();
     const intent=await stripe.paymentIntent(p.payment_intent),charge=intent?.latest_charge;
     if(intent?.id!==p.payment_intent||intent.status!=="succeeded"||intent.livemode!==(config.mode==="live")||
       intent.metadata?.wefix_purchase_id!==p.id||intent.amount_received!==p.amount||intent.currency!==p.currency||
-      !charge||charge.payment_intent!==p.payment_intent||charge.paid!==true||charge.status!=="succeeded"||
+      (p.stripe_customer_id&&intent.customer!==p.stripe_customer_id)||
+      !charge||typeof charge.id!=="string"||charge.id.length>255||!/^ch_[A-Za-z0-9]+$/.test(charge.id)||
+      (p.stripe_customer_id&&charge.customer!=null&&charge.customer!==p.stripe_customer_id)||charge.payment_intent!==p.payment_intent||charge.paid!==true||charge.status!=="succeeded"||
       charge.amount!==p.amount||charge.currency!==p.currency||charge.livemode!==(config.mode==="live"))throw error(409);
     let url;
     try{url=new URL(charge.receipt_url);}catch{throw error(404);}
@@ -214,9 +224,32 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     return {url:url.href};
   }
   async function riskEvent(event){
-    const object=event.data.object, intentId=object.payment_intent;
-    if(typeof intentId!=="string"||!/^pi_[A-Za-z0-9]+$/.test(intentId))throw error(400);
+    const object=event.data.object,refundType=event.type.startsWith("refund.");
+    const valid=(v,prefix)=>typeof v==="string"&&v.length<=255&&new RegExp("^"+prefix+"_[A-Za-z0-9]+$").exec(v)?.[0]===v;
+    let chargeId=event.type==="charge.refunded"?object.id:object.charge??null;
+    let intentId=object.payment_intent??null,refund=null;
+    if((chargeId===null?!refundType:!valid(chargeId,"ch"))||(intentId!==null&&!valid(intentId,"pi")))throw error(400);
     await stripe.account();
+    if(refundType&&chargeId===null){
+      // A Refund can lack a Charge and/or PaymentIntent in its signed
+      // snapshot. Re-read that exact Refund; never guess a link from email.
+      if(!valid(object.id,"re"))throw error(400);
+      refund=await stripe.refund(object.id);
+      if(refund?.id!==object.id||
+        (refund.charge!==null&&!valid(refund.charge,"ch"))||
+        (refund.payment_intent!==null&&!valid(refund.payment_intent,"pi"))||
+        (intentId!==null&&refund.payment_intent!==intentId))throw error(409);
+      chargeId=refund.charge;intentId=refund.payment_intent;
+      if(chargeId===null&&intentId===null)return false;
+    }
+    if(intentId===null){
+      if(!valid(chargeId,"ch"))throw error(409);
+      const source=await stripe.charge(chargeId);
+      if(source?.id!==chargeId||source.livemode!==(config.mode==="live"))throw error(409);
+      if(source.payment_intent===null)return false;
+      intentId=source.payment_intent;
+    }
+    if(!valid(intentId,"pi"))throw error(409);
     const intent=await stripe.paymentIntent(intentId),charge=intent?.latest_charge;
     const id=intent?.metadata?.wefix_purchase_id;
     if(typeof id!=="string"||!uuid.test(id))return false;
@@ -224,12 +257,13 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     if(!p)return false;
     if(intent.id!==intentId||intent.livemode!==(config.mode==="live")||intent.status!=="succeeded"||
       intent.amount_received!==p.amount||intent.currency!==p.currency||(p.payment_intent&&p.payment_intent!==intentId)||
-      !charge||charge.payment_intent!==intentId||charge.livemode!==(config.mode==="live")||charge.paid!==true||
+      (p.stripe_customer_id&&intent.customer!==p.stripe_customer_id)||
+      !charge||charge.payment_intent!==intentId||charge.livemode!==(config.mode==="live")||charge.paid!==true||charge.status!=="succeeded"||
       charge.amount!==p.amount||charge.currency!==p.currency||
       !Number.isSafeInteger(charge.amount_refunded)||charge.amount_refunded<0||charge.amount_refunded>p.amount||
       typeof charge.disputed!=="boolean")throw error(409);
-    const chargeId=event.type==="charge.refunded"?object.id:object.charge;
-    if(charge.id!==chargeId||!/^ch_[A-Za-z0-9]+$/.test(chargeId||""))throw error(409);
+    if(!valid(charge.id,"ch")||(chargeId!==null&&charge.id!==chargeId)||
+      (refund&&(refund.currency!==p.currency||!Number.isSafeInteger(refund.amount)||refund.amount<=0||refund.amount>p.amount)))throw error(409);
     // Keep an append-only, minimal receipt; do not retain raw event bodies,
     // refund reasons, customer data or evidence submitted to Stripe.
     // Even a closed dispute or failed refund stays on review until an
@@ -301,5 +335,6 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     }
     return true;
   }
-  return {start,owned,status,returnStatus,outstanding,recover,cancel,history,receipt,reconcile,webhook,reconcilePendingOne,retryOne,reconcileRiskOne:riskReconciler(pool,stripe,config,observe),newPurchaseId:randomUUID};
+  const inbox=stripeEventInbox(pool,config,webhook,observe);
+  return {start,owned,status,returnStatus,outstanding,recover,cancel,history,receipt,reconcile,webhook,enqueueWebhook:inbox.enqueue,reconcileWebhookOne:inbox.retryOne,reconcilePendingOne,retryOne,reconcileRiskOne:riskReconciler(pool,stripe,config,observe),newPurchaseId:randomUUID};
 }

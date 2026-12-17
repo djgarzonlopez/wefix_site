@@ -43,12 +43,18 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   const json=express.json({limit:"4kb",strict:true});
   const route=(fn,operation)=>async(req,res)=>{
     noStore(res);
-    try{const result=await fn(req);if(operation)metrics.observe(operation,"success");res.json(result);}catch(err){if(operation)metrics.observe(operation,"error");const status=[400,401,403,404,409,429].includes(err?.status)?err.status:503;res.status(status).json({error:status===404?"Purchase not found":status===409?"Purchase cannot be resumed. Check your purchase history.":"Payment request could not be completed."});}
+    try{const result=await fn(req);if(operation)metrics.observe(operation,"success");res.json(result);}catch(err){if(operation)metrics.observe(operation,"error");const status=[400,401,403,404,409,429].includes(err?.status)?err.status:503;if(status===429)res.set("Retry-After","60");res.status(status).json({error:status===404?"Purchase not found":status===409?"Purchase cannot be resumed. Check your purchase history.":"Payment request could not be completed."});}
   };
   const exact=(value,keys)=>value&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).sort().join(",")===[...keys].sort().join(",");
   const requireJson=req=>{if(!req.is("application/json"))throw fail(400);};
   app.get("/api/billing/packages",user,route(async req=>({mode:config.mode,account:config.account,ownerScope:createHash("sha256").update(JSON.stringify([req.user.id,req.user.subject,config.account,config.mode])).digest("hex"),packages:config.packages.map(p=>({id:p.id,credits:p.credits,amount:p.amount,currency:p.currency}))})));
-  app.get("/api/billing/purchases",user,route(async req=>({items:await service.history(req.user)})));
+  app.get("/api/billing/purchases",user,route(async req=>{
+    const params=new URL(req.originalUrl,"https://wefix.invalid").searchParams;
+    if([...params.keys()].some(k=>k!=="cursor")||params.getAll("cursor").length>1)throw fail(400);
+    const cursor=params.get("cursor");
+    if(cursor!==null&&(!uuid.test(cursor)||cursor==="00000000-0000-0000-0000-000000000000"))throw fail(400);
+    return {mode:config.mode,...await service.history(req.user,cursor)};
+  }));
   app.get("/api/billing/outstanding",user,route(async req=>({purchase:await service.outstanding(req.user)})));
   app.post("/api/billing/purchases/:id/recover",sameOrigin,user,json,route(async req=>{
     requireJson(req);if(!exact(req.body,[]))throw fail(400);
@@ -62,7 +68,7 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   app.get("/api/billing/purchases/:id/receipt",user,async(req,res)=>{
     noStore(res);
     try{const receipt=await service.receipt(req.params.id,req.user);metrics.observe("receipt","success");res.redirect(303,receipt.url);}
-    catch(err){metrics.observe("receipt","error");res.status([404,409].includes(err?.status)?err.status:503).type("text").send("Receipt unavailable. Return to purchase history and try again.");}
+    catch(err){metrics.observe("receipt","error");if(err?.status===429){res.set("Retry-After","60");return res.status(429).type("text").send("Too many payment requests. Return to purchase history and try again in a minute.");}res.status([404,409].includes(err?.status)?err.status:503).type("text").send("Receipt unavailable. Return to purchase history and try again.");}
   });
   app.post("/api/billing/purchases/:id/refresh",sameOrigin,user,json,route(async req=>{
     requireJson(req);if(!exact(req.body,[]))throw fail(400);
@@ -86,7 +92,7 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
     noStore(res);
     let event;
     try{event=verifyEvent(req.body,req.get("stripe-signature"),config.webhook);}catch{metrics.observe("webhook","error");return res.sendStatus(400);}
-    try{const handled=await service.webhook(event);metrics.observe("webhook",handled?"success":"ignored");return res.json({received:true});}
+    try{const handled=await service.enqueueWebhook(event);metrics.observe("webhook",handled?"success":"ignored");return res.json({received:true});}
     catch(err){metrics.observe("webhook","error");return res.sendStatus(err?.status===400?400:503);}
   });
 }
