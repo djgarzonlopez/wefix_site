@@ -30,11 +30,14 @@ PENDING = ROOT / "pending"
 VOLUME = "wefix-website_auth-db"
 PROJECT = "wefix-website"
 CANDIDATE = "wefix-website-release-candidate"
-REPOSITORY = "ghcr.io/maistudio-ltd/wefix_site"
+REPOSITORY = "ghcr.io/maistudio-ltd/wefix-website"
+SOURCE = "https://github.com/mAIstudio-ltd/wefix-website"
+LEGACY_REPOSITORY = "ghcr.io/maistudio-ltd/wefix_site"
 MAX_PAYLOAD = 2 * 1024 * 1024
 TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 SHA = re.compile(r"[a-f0-9]{40}")
 IMAGE = re.compile(re.escape(REPOSITORY) + r"@sha256:[a-f0-9]{64}")
+LEGACY_IMAGE = re.compile(re.escape(LEGACY_REPOSITORY) + r"@sha256:[a-f0-9]{64}")
 # Deliberately narrow literal dotenv grammar. No dollar expansion, quotes,
 # backslashes, whitespace, comments or multiline secrets. URL-safe random
 # secrets and the expected provider tokens are supported.
@@ -172,11 +175,15 @@ def validate_config(c):
         require(matches(r"[1-9][0-9]{0,19}", c[key]), "Invalid Grafana instance ID: " + key)
 
 
-def validate_release(r):
+def validate_release(r, *, previously_installed=False):
     require(isinstance(r, dict) and set(r) == {"tag", "sha", "image"}, "Invalid release inventory")
     require(matches(TAG, r["tag"]) and matches(SHA, r["sha"]) and r["sha"] != "0"*40,
             "Invalid immutable release identity")
-    require(matches(IMAGE, r["image"]), "Expected WeFix GHCR digest")
+    # The old package is accepted only from the root-owned current record,
+    # never from a new deployment payload or a registry pull.
+    require(matches(IMAGE, r["image"]) or
+            (previously_installed and matches(LEGACY_IMAGE, r["image"])),
+            "Expected WeFix GHCR digest")
 
 
 def validate_payload(payload):
@@ -320,6 +327,7 @@ def stage_release(r, files):
 
 
 def pull_image(r, registry):
+    validate_release(r)
     # The package may be private. Only the deployment job's short-lived
     # packages:read token is used, in an isolated temporary Docker config.
     with tempfile.TemporaryDirectory(prefix=".registry-", dir=CONFIG) as d:
@@ -329,7 +337,12 @@ def pull_image(r, registry):
         docker("pull", r["image"], env=env, timeout=600, label="Immutable image pull failed")
     labels = json.loads(docker("image", "inspect", r["image"], "--format", "{{json .Config.Labels}}",
                                label="Cannot inspect pulled image").stdout)
-    require(labels.get("org.opencontainers.image.source") == "https://github.com/mAIstudio-ltd/wefix_site" and
+    verify_image_labels(r, labels)
+
+
+def verify_image_labels(r, labels):
+    validate_release(r)
+    require(isinstance(labels, dict) and labels.get("org.opencontainers.image.source") == SOURCE and
             labels.get("org.opencontainers.image.revision") == r["sha"] and
             labels.get("org.opencontainers.image.version") == r["tag"], "Pulled image labels do not match release")
 
@@ -432,7 +445,7 @@ def backup_database(r):
 def previous_config(new):
     if CURRENT.exists():
         old = json.loads(read_private(CURRENT))
-        validate_release(old)
+        validate_release(old, previously_installed=True)
         previous = {name:read_private(CONFIG/name) for name in ENV_NAMES}
         values = dict(line.split("=", 1) for line in previous["website.env"].decode().splitlines())
         desired = dict(line.split("=", 1) for line in new["website.env"].splitlines())
