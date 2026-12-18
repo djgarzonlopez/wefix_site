@@ -12,11 +12,15 @@ test("help contact panel requires verified identity",()=>{
   assert.doesNotMatch(publicHelpPage("Help","<h1>Help</h1>"),/Need more help|Open My Tickets/);
   assert.match(publicHelpPage("Help","<h1>Help</h1>",true),/Need more help/);
 });
-test("native preview is visible but cannot select or submit photos",()=>{
+test("native preview allows local selection only and links to billing",()=>{
   const html=photoToolPreview(readFileSync(new URL("../server/photo-tool.html",import.meta.url),"utf8"));
   assert.match(html,/id="v-fix" aria-labelledby/);
-  assert.match(html,/id="file" type="file" disabled/);
-  assert.match(html,/class="grid" inert aria-disabled="true"/);
-  assert.match(html,/Photo uploads and processing are not enabled/);
+  assert.match(html,/id="file" type="file" accept=/);
+  assert.doesNotMatch(html,/class="grid" inert|private testing/);
+  assert.match(html,/id="go" type="submit" disabled/);
+  assert.match(html,/Photo processing is not connected yet/);
+  assert.match(html,/href="\/billing\/checkout"/);
+  assert.match(html,/href="\/billing\/history"/);
+  assert.match(html,/src="\/js\/photo-tool-preview.js"/);
   assert.doesNotMatch(html,/src="\/js\/photo-tool.js"|djgl\.lol/);
 });
