@@ -118,7 +118,7 @@ async function mutate(req,kind,fn) {
   try{return await fn();}finally{busy.delete(id);}
 }
 const hidden=u=>'<input type="hidden" name="csrf" value="'+csrf(u)+'"><input type="hidden" name="nonce" value="'+nonce()+'">';
-const ticketPage=(title,body)=>page(title,helpNav("tickets",true)+body+contactNote(),{privatePage:true});
+const ticketPage=(title,body)=>page(title,helpNav("tickets",true)+body+contactNote(),{privatePage:true,signedIn:true});
 // Anonymous Help Centre remains available even if session verification fails.
 async function sendHelp(req,res,title,body){
   res.set("Cache-Control","private, no-store");
@@ -216,9 +216,9 @@ app.get("/sign-in",async(req,res)=>{
   res.send(signIn(Boolean(req.query.error),billingNext,newTicket,reference,upload));
 });
 // The native page is session-gated; the processing APIs remain unmounted.
-app.get("/app",user,async(_req,res)=>{
+app.get("/app",user,async(req,res)=>{
   const html=await readFile(path.join(root,"server","photo-tool.html"),"utf8");
-  res.type("html").send(photoToolPreview(html));
+  res.type("html").send(photoToolPreview(html,req.user,billing.config.mode));
 });
 app.use(["/api/wefix","/api/wefix-media","/api/waitlist"],(_req,res)=>{
   noStore(res);res.status(404).json({error:"Not found"});

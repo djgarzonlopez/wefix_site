@@ -43,3 +43,9 @@ test("duplicate or foreign-mode page never replaces or appends to existing histo
     await older.onclick();assert.equal(list.children.length,51);assert.equal(older.hidden,true);
   });
 });
+
+test("unpaid checkout attempts are not rendered as purchases",async()=>{
+  await browser([{mode:"test",items:[{...purchase(1),state:"expired"}],nextCursor:null}],async({get})=>{
+    assert.equal(get("purchase-list").children.length,0);assert.equal(get("refresh-history").hidden,false);
+  });
+});

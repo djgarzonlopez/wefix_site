@@ -41,17 +41,6 @@ if(typeof document!=="undefined"){
     if(v.receipt){
       const a=el("a","View Stripe receipt","btn ghost");a.href="/api/billing/purchases/"+encodeURIComponent(v.id)+"/receipt";a.target="_blank";a.rel="noopener noreferrer";row.append(a);
     }
-    if(p.state==="pending"){
-      const a=el("a","Resume or cancel checkout","btn ghost");a.href="/billing/checkout";row.append(a);
-    }
-    if(v.refresh){
-      const b=el("button","Check status","btn ghost");b.type="button";b.onclick=async()=>{
-        if(busy)return;busy=true;b.disabled=true;refresh.disabled=true;older.disabled=true;status.textContent="Checking purchase…";
-        try{const updated=await api("purchases/"+encodeURIComponent(v.id)+"/refresh",{});if(updated.id!==v.id)throw Error();article.replaceWith(card(updated));status.textContent="Purchase status updated.";}
-        catch{status.textContent="Unable to check status. Please try again; do not make a duplicate payment.";}
-        finally{busy=false;b.disabled=false;refresh.disabled=false;older.disabled=false;}
-      };row.append(b);
-    }
     article.append(row);return article;
   }
   async function load(append=false){
@@ -66,6 +55,7 @@ if(typeof document!=="undefined"){
       // Validate the full page before changing the displayed history.
       const ids=new Set(append?seen:[]);
       for(const p of data.items){
+        if(!["paid","fulfilled","review"].includes(p.state))throw Error("Unpaid purchase in history");
         purchaseView(p,data.mode);
         if(ids.has(p.id))throw Error("Repeated purchase");
         ids.add(p.id);
@@ -74,12 +64,12 @@ if(typeof document!=="undefined"){
       let cards;
       try{cards=data.items.map(card);}catch(err){mode=previousMode;throw err;}
       if(append)list.append(...cards);else list.replaceChildren(...cards);
-      seen=ids;nextCursor=data.nextCursor;older.hidden=!nextCursor;
+      seen=ids;nextCursor=data.nextCursor;older.hidden=!nextCursor;refresh.hidden=true;
       $("history-caption").textContent=mode==="test"?
         "Stripe test payments only. Recorded test credits cannot be spent. Purchases are shown newest first.":
-        "Purchases are shown newest first. Your credit history in Account includes processing charges and other credit changes.";
+        "Purchases are shown newest first. Only verified payments are shown.";
       status.textContent=seen.size?(append&&!nextCursor?"All purchases loaded.":""):"No purchases yet.";
-    }catch{status.textContent=append?"Unable to load older purchases. Please try again.":"Unable to load purchase history. Please try again.";}
+    }catch{refresh.hidden=append;status.textContent=append?"Unable to load older purchases. Please try again.":"Unable to load purchase history. Please try again.";}
     finally{busy=false;refresh.disabled=false;older.disabled=false;list.setAttribute("aria-busy","false");}
   }
   refresh.onclick=()=>load(false);older.onclick=()=>load(true);load();

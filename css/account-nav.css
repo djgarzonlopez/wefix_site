@@ -1,0 +1,18 @@
+.wefix-account-header { background: var(--surface,#fff); border-bottom: 1px solid #dfe1ea; }
+.wefix-account-row { display:flex; align-items:center; gap:1rem; min-height:4.25rem; padding-block:.45rem; }
+.wefix-account-row .brand { display:flex; align-items:center; flex-shrink:0; }
+.wefix-account-tabs { display:flex; align-items:center; gap:.3rem; margin-right:auto; }
+.wefix-account-tabs a,.wefix-account-subnav a { color:inherit; font-weight:600; text-decoration:none; padding:.7rem .75rem; border-bottom:3px solid transparent; white-space:nowrap; }
+.wefix-account-tabs a:hover,.wefix-account-subnav a:hover { color:var(--accent,#4b42de); }
+.wefix-account-tabs a[aria-current=page],.wefix-account-subnav a[aria-current=page] { border-color:var(--accent,#4b42de); color:var(--accent,#4b42de); }
+.wefix-account-actions { display:flex; align-items:center; gap:.5rem; }
+.wefix-account-actions .btn { margin:0; white-space:nowrap; min-height:2.5rem; padding:.45rem .8rem; }
+.wefix-account-subnav { display:flex; flex-wrap:wrap; gap:.15rem; margin:0 0 1.5rem; border-bottom:1px solid #dfe1ea; }
+.wefix-credit-total { font-size:2rem; font-weight:700; margin:.4rem 0; }
+[data-account-view] dt { font-weight:600; } [data-account-view] dd { margin:0 0 1rem; overflow-wrap:anywhere; }
+@media(max-width:750px) { .wefix-account-row { flex-wrap:wrap; gap:.4rem; } .wefix-account-tabs { order:3; width:100%; justify-content:space-between; margin:0; } .wefix-account-tabs a { text-align:center; flex:1; padding:.5rem .3rem; } .wefix-account-actions { margin-left:auto; } .wefix-account-subnav a { padding:.5rem; } }
+@media(max-width:400px) { .wefix-account-actions { width:100%; justify-content:space-between; } .wefix-account-actions .btn { flex:1; } }
+.wefix-nav-credit { display:block; font-size:.72rem; line-height:1.15; font-weight:500; text-align:center; }
+.wefix-nav-credit[hidden] { display:none; }
+.wefix-saved-cards { list-style:none; padding:0; margin:0; }
+.wefix-saved-cards li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.75rem; border-bottom:1px solid #dfe1ea; padding:.85rem 0; }

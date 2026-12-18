@@ -44,22 +44,71 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     if(!p.customer_identity_required)return p;
     if(p.stripe_customer_id)return p;
     if(p.session_id)throw error(409);
-    await pool.query(`INSERT INTO wefix_stripe_customers(user_id,subject,stripe_account,stripe_mode,reference,email)
-      VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(user_id,stripe_account,stripe_mode) DO NOTHING`,
-      [user.id,user.subject,...scope,randomUUID(),p.email]);
-    const row=(await pool.query("SELECT * FROM wefix_stripe_customers WHERE user_id=$1 AND stripe_account=$2 AND stripe_mode=$3",[user.id,...scope])).rows[0];
-    if(!row||row.subject!==user.subject)throw error(409);
-    const customer=await resolveStripeCustomer(stripe,row,config.mode);
-    const saved=await pool.query("UPDATE wefix_stripe_customers SET customer_id=$5 WHERE user_id=$1 AND subject=$2 AND stripe_account=$3 AND stripe_mode=$4 AND (customer_id IS NULL OR customer_id=$5)",[user.id,user.subject,...scope,customer.id]);
-    if(saved.rowCount!==1)throw error(409);
+    const customer=await customerIdentity(user,p.email);
     const attached=await pool.query("UPDATE wefix_purchases SET stripe_customer_id=$2 WHERE id=$1 AND state='pending' AND customer_identity_required AND session_id IS NULL AND (stripe_customer_id IS NULL OR stripe_customer_id=$2)",[p.id,customer.id]);
     if(attached.rowCount!==1){
-      // Another request may already have attached this customer and session.
       const current=await owned(p.id,user);
       if(current.state!=="pending"||current.stripe_customer_id!==customer.id)throw error(409);
       return current;
     }
     return {...p,stripe_customer_id:customer.id};
+  }
+  async function customerIdentity(user,email){
+    await pool.query(`INSERT INTO wefix_stripe_customers(user_id,subject,stripe_account,stripe_mode,reference,email)
+      VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(user_id,stripe_account,stripe_mode) DO NOTHING`,
+      [user.id,user.subject,...scope,randomUUID(),email]);
+    const row=(await pool.query("SELECT * FROM wefix_stripe_customers WHERE user_id=$1 AND stripe_account=$2 AND stripe_mode=$3",[user.id,...scope])).rows[0];
+    if(!row||row.subject!==user.subject)throw error(409);
+    const customer=await resolveStripeCustomer(stripe,row,config.mode);
+    const saved=await pool.query("UPDATE wefix_stripe_customers SET customer_id=$5 WHERE user_id=$1 AND subject=$2 AND stripe_account=$3 AND stripe_mode=$4 AND (customer_id IS NULL OR customer_id=$5)",[user.id,user.subject,...scope,customer.id]);
+    if(saved.rowCount!==1)throw error(409);
+    return customer;
+  }
+  async function savedCards(user){
+    if(config.mode!=="test")throw error(404);
+    const row=(await pool.query("SELECT * FROM wefix_stripe_customers WHERE user_id=$1 AND stripe_account=$2 AND stripe_mode=$3",[user.id,...scope])).rows[0];
+    if(!row)return {cards:[]};
+    if(row.subject!==user.subject)throw error(409);
+    if(!row.customer_id)return {cards:[]};
+    await consumeBudget(pool,user.id);
+    await stripe.account();
+    const customer=await resolveStripeCustomer(stripe,row,config.mode);
+    const result=await stripe.cardMethods(customer.id);
+    if(result?.object!=="list"||!Array.isArray(result.data)||result.data.length>100||result.has_more!==false)throw error(503);
+    const cards=result.data.map(method=>{
+      const card=method.card;
+      if(method.customer!==customer.id||method.livemode!==false||method.type!=="card"||
+        !card||typeof card.brand!=="string"||! /^[a-z_]{1,24}$/.test(card.brand)||
+        typeof card.last4!=="string"||! /^\d{4}$/.test(card.last4)||
+        !Number.isInteger(card.exp_month)||card.exp_month<1||card.exp_month>12||
+        !Number.isInteger(card.exp_year)||card.exp_year<2000||card.exp_year>9999)throw error(503);
+      return {brand:card.brand,last4:card.last4,expMonth:card.exp_month,expYear:card.exp_year};
+    });
+    return {cards};
+  }
+  async function paymentPortal(user){
+    // UAT only until the live saved-card policy is admitted.
+    if(config.mode!=="test")throw error(404);
+    await consumeBudget(pool,user.id);
+    await stripe.account();
+    if((await pool.query("SELECT 1 FROM wefix_account_deletions WHERE user_id=$1",[user.id])).rowCount)throw error(409);
+    const customer=await customerIdentity(user,user.email);
+    const session=await stripe.paymentPortal(customer.id,origin);
+    let url;
+    try{url=new URL(session.url);}catch{throw error(503);}
+    if(session.customer!==customer.id||session.livemode!==false||url.origin!=="https://billing.stripe.com"||
+      url.username||url.password||!url.pathname.startsWith("/p/session/")||url.href.length>4096)throw error(503);
+    return {url:url.href};
+  }
+  async function creditBalance(user){
+    if(config.mode!=="test")return {mode:config.mode,credits:null};
+    const result=await pool.query(`SELECT coalesce(sum(r.credits),0)::text AS credits
+      FROM wefix_sandbox_credit_receipts r JOIN wefix_purchases p ON p.id=r.purchase_id
+      WHERE r.user_id=$1 AND r.subject=$2 AND p.user_id=$1 AND p.subject=$2
+        AND p.stripe_account=$3 AND p.stripe_mode=$4 AND p.state='fulfilled'`,[user.id,user.subject,...scope]);
+    const credits=Number(result.rows[0]?.credits);
+    if(!Number.isSafeInteger(credits)||credits<0)throw error(503);
+    return {mode:config.mode,credits};
   }
   async function start(user,packageId,id){
     if(typeof id!=="string"||!uuid.test(id))throw error(400);
@@ -194,10 +243,12 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     if(cursor!==null){
       // A cursor is a purchase UUID, not a browser-supplied timestamp.
       // Resolve ownership before paging and retain PostgreSQL microseconds.
-      await owned(cursor,user);
+      const row=await owned(cursor,user);
+      if(!row.payment_intent||!["paid","fulfilled","review"].includes(row.state))throw error(404);
     }
     const result=await pool.query(`SELECT * FROM wefix_purchases
       WHERE user_id=$1 AND subject=$2 AND stripe_account=$3 AND stripe_mode=$4
+        AND payment_intent IS NOT NULL AND state IN ('paid','fulfilled','review')
         AND ($5::uuid IS NULL OR (created_at,id)<(
           SELECT created_at,id FROM wefix_purchases
           WHERE id=$5 AND user_id=$1 AND subject=$2 AND stripe_account=$3 AND stripe_mode=$4
@@ -336,5 +387,5 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     return true;
   }
   const inbox=stripeEventInbox(pool,config,webhook,observe);
-  return {start,owned,status,returnStatus,outstanding,recover,cancel,history,receipt,reconcile,webhook,enqueueWebhook:inbox.enqueue,reconcileWebhookOne:inbox.retryOne,reconcilePendingOne,retryOne,reconcileRiskOne:riskReconciler(pool,stripe,config,observe),newPurchaseId:randomUUID};
+  return {start,owned,status,returnStatus,outstanding,recover,cancel,history,receipt,creditBalance,paymentPortal,savedCards,reconcile,webhook,enqueueWebhook:inbox.enqueue,reconcileWebhookOne:inbox.retryOne,reconcilePendingOne,retryOne,reconcileRiskOne:riskReconciler(pool,stripe,config,observe),newPurchaseId:randomUUID};
 }
