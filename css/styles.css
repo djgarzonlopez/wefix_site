@@ -249,6 +249,15 @@ p { max-width: 62ch; }
 .price-row .price { font: 700 var(--step-2)/1 var(--display); font-stretch: 85%; letter-spacing: -0.02em; }
 .price-row .price small { font: 500 var(--step--1)/1 var(--text); color: var(--ink-2); letter-spacing: 0; }
 @media (min-width: 52rem) { .price-row .price { text-align: right; } }
+.pack-status { margin: 1.25rem 0 0; font-size: var(--step--1); color: var(--ink-2); }
+.pack-live { margin-top: 2rem; }
+.pack-live h3 { margin: 0 0 1rem; font-size: var(--step-1); }
+.pack-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
+.pack-card { border: 1px solid var(--line); border-radius: 0.75rem; padding: 1.25rem; background: var(--bg, #fff); min-width: 0; }
+.pack-card b { display: block; font: 700 var(--step-1)/1.2 var(--display); overflow-wrap: anywhere; }
+.pack-card .pack-price { display: block; margin-top: 0.5rem; font: 700 var(--step-2)/1 var(--display); letter-spacing: -0.02em; }
+.pack-card small { display: block; margin-top: 0.5rem; color: var(--ink-2); }
+.pack-costs { margin: 1rem 0 0; color: var(--ink-2); }
 .placeholder-note { margin: 1.25rem 0 0; font-size: var(--step--1); color: var(--ink-2); }
 
 /* ---------- faq ---------- */
