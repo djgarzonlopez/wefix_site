@@ -39,7 +39,9 @@ app.use((req,res,next)=>{
   const analytics=analyticsPage({production:isProduction,path:req.path,search:req.originalUrl.includes("?")?"?":""},req.headers.cookie);
   res.locals.analytics=analytics;
   if(analytics.preferences)res.set("Cache-Control","private, no-store");
-  res.set({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Permissions-Policy":"camera=(), microphone=(), geolocation=()",
+  // Native support form POSTs need a real Origin header; no-referrer makes it null.
+  // same-origin keeps cross-origin referrers suppressed without weakening CSRF checks.
+  res.set({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":group==="support"?"same-origin":"no-referrer","Permissions-Policy":"camera=(), microphone=(), geolocation=()",
     "Content-Security-Policy":websiteCsp(req.path,analytics)});
   res.on("finish",()=>{
     if(req.path==="/metrics"||req.path.startsWith("/metrics/")||req.path==="/healthz"||req.path==="/readyz"||req.path.startsWith("/health/"))return;
