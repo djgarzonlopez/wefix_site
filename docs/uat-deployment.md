@@ -93,18 +93,18 @@ Create these UAT environment variables:
 | MAI_LOKI_URL | Grafana logs endpoint |
 | MAI_GRAFANA_LOGS_USER | Grafana logs instance ID |
 
-Create UAT-only environment secrets (do not create these at repository level):
+Create the following secrets in the **uat GitHub environment**, using the same names as production but independent values. Do not define these at repository or organization level for this repository: Actions can otherwise fall back to those values if an environment secret is missing. Verify the complete environment inventory before merging.
 
-- UAT_DEPLOY_SSH_PRIVATE_KEY (private key generated above, never pasted into chat)
-- UAT_BETTER_AUTH_SECRET (independent random 48+ characters)
-- UAT_POSTGRES_PASSWORD (independent random 32+ characters)
-- UAT_GOOGLE_CLIENT_SECRET
-- UAT_STRIPE_SECRET_KEY (test only)
-- UAT_STRIPE_WEBHOOK_SECRET (separate UAT endpoint signing secret)
-- UAT_MAI_METRICS_TOKEN and UAT_MAI_LOGS_TOKEN (distinct URL-safe 32+ characters)
-- UAT_MAI_GRAFANA_METRICS_TOKEN and UAT_MAI_GRAFANA_LOGS_TOKEN (separate Grafana write credentials)
+- DEPLOY_SSH_PRIVATE_KEY (private key generated above, never pasted into chat)
+- BETTER_AUTH_SECRET (independent random 48+ characters)
+- POSTGRES_PASSWORD (independent random 32+ characters)
+- GOOGLE_CLIENT_SECRET
+- STRIPE_SECRET_KEY (test only)
+- STRIPE_WEBHOOK_SECRET (separate UAT endpoint signing secret)
+- MAI_METRICS_TOKEN and MAI_LOGS_TOKEN (distinct URL-safe 32+ characters)
+- MAI_GRAFANA_METRICS_TOKEN and MAI_GRAFANA_LOGS_TOKEN (separate Grafana write credentials)
 
-Use e.g. `openssl rand -hex 32` independently for the DB, auth and private collector secrets. Keep their values stable across deployments. Ensure the UAT GHCR package is private and linked to this repository with Actions write/read admission. No production registry secret is needed.
+Use e.g. `openssl rand -hex 32` independently for the DB, auth and private collector secrets. Keep their values stable across deployments. POSTGRES_PASSWORD is the application PostgreSQL role password, not a Linux user password. It initializes a new database volume and must match the existing role password for an existing volume. Do not change only the GitHub secret for an existing database; reconcile the deployed configuration and role with a reviewed rotation procedure. Ensure the UAT GHCR package is private and linked to this repository with Actions write/read admission. No production registry secret is needed.
 
 ## 3. Application/provider boundaries
 

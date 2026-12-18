@@ -129,7 +129,7 @@ jobs:
           host: ${{ vars.DEPLOY_HOST }}
           user: ${{ vars.DEPLOY_USER }}
           port: ${{ vars.DEPLOY_PORT }}
-          private-key: ${{ secrets.UAT_DEPLOY_SSH_PRIVATE_KEY }}
+          private-key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
           known-hosts: ${{ vars.DEPLOY_SSH_KNOWN_HOSTS }}
           expected-user: wefix-deploy
       - name: Stream protected configuration and deploy exact digest
@@ -149,33 +149,33 @@ jobs:
           STRIPE_MODE: test
           STRIPE_ACCOUNT_ID: ${{ vars.STRIPE_ACCOUNT_ID }}
           STRIPE_PUBLISHABLE_KEY: ${{ vars.STRIPE_PUBLISHABLE_KEY }}
-          STRIPE_SECRET_KEY: ${{ secrets.UAT_STRIPE_SECRET_KEY }}
-          STRIPE_WEBHOOK_SECRET: ${{ secrets.UAT_STRIPE_WEBHOOK_SECRET }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
           WEFIX_CREDIT_PACKAGES: ${{ vars.WEFIX_CREDIT_PACKAGES }}
           BETTER_AUTH_URL: https://uat.wefix.pics
           BETTER_AUTH_TRUSTED_ORIGINS: https://uat.wefix.pics
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
-          GOOGLE_CLIENT_SECRET: ${{ secrets.UAT_GOOGLE_CLIENT_SECRET }}
-          BETTER_AUTH_SECRET: ${{ secrets.UAT_BETTER_AUTH_SECRET }}
-          POSTGRES_PASSWORD: ${{ secrets.UAT_POSTGRES_PASSWORD }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           CHATWOOT_BASE_URL: https://support.rogueterrapin.io
           CHATWOOT_HELP_CENTRE_PORTAL_SLUG: wefix
           CHATWOOT_ACCOUNT_ID: "5"
           CHATWOOT_INBOX_ID: "9"
           CHATWOOT_API_ACCESS_TOKEN: ""
           MAI_SUPPORT_CREDENTIAL_ADMISSION: ""
-          MAI_METRICS_TOKEN: ${{ secrets.UAT_MAI_METRICS_TOKEN }}
-          MAI_LOGS_TOKEN: ${{ secrets.UAT_MAI_LOGS_TOKEN }}
+          MAI_METRICS_TOKEN: ${{ secrets.MAI_METRICS_TOKEN }}
+          MAI_LOGS_TOKEN: ${{ secrets.MAI_LOGS_TOKEN }}
           MAI_OBSERVABILITY_HOST: wefix-uat
           MAI_OBSERVABILITY_ENVIRONMENT: uat
           MAI_REMOTE_WRITE_URL: ${{ vars.MAI_REMOTE_WRITE_URL }}
           MAI_GRAFANA_METRICS_USER: ${{ vars.MAI_GRAFANA_METRICS_USER }}
-          MAI_GRAFANA_METRICS_TOKEN: ${{ secrets.UAT_MAI_GRAFANA_METRICS_TOKEN }}
+          MAI_GRAFANA_METRICS_TOKEN: ${{ secrets.MAI_GRAFANA_METRICS_TOKEN }}
           MAI_LOGS_HOST: wefix-uat
           MAI_LOGS_ENVIRONMENT: uat
           MAI_LOKI_URL: ${{ vars.MAI_LOKI_URL }}
           MAI_GRAFANA_LOGS_USER: ${{ vars.MAI_GRAFANA_LOGS_USER }}
-          MAI_GRAFANA_LOGS_TOKEN: ${{ secrets.UAT_MAI_GRAFANA_LOGS_TOKEN }}
+          MAI_GRAFANA_LOGS_TOKEN: ${{ secrets.MAI_GRAFANA_LOGS_TOKEN }}
         run: |
           set -Eeuo pipefail
           umask 077

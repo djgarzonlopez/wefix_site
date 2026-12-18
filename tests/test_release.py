@@ -224,9 +224,11 @@ class ReleaseContract(unittest.TestCase):
                       "github.event.workflow_run.event == 'push'", "github.event.workflow_run.conclusion == 'success'",
                       "github.event.workflow_run.head_repository.full_name == github.repository",
                       "environment:\n      name: uat", "145.225.86.36", release.UAT_REPOSITORY,
-                      "release.py --emit-uat", "secrets.UAT_DEPLOY_SSH_PRIVATE_KEY", "StrictHostKeyChecking=yes",
+                      "release.py --emit-uat", "secrets.DEPLOY_SSH_PRIVATE_KEY", "StrictHostKeyChecking=yes",
                       "git ls-remote origin refs/heads/main"):
             self.assertIn(value, uat)
         self.assertNotIn("name: production", uat)
-        self.assertNotIn("secrets.DEPLOY_SSH_PRIVATE_KEY", uat)
+        self.assertNotIn("secrets.UAT_", uat)
+        self.assertIn("secrets.POSTGRES_PASSWORD", uat)
+        self.assertIn("secrets.BETTER_AUTH_SECRET", uat)
         self.assertNotIn("ssh-keyscan", uat)
