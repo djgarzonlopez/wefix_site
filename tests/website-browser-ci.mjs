@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import {createRequire} from "node:module";
+import {createServer} from "node:http";
+import {once} from "node:events";
 const require=createRequire(process.env.WEFIX_BROWSER_PACKAGE);
 const {chromium}=require("playwright");
 const base="http://127.0.0.1:8082";
@@ -163,6 +165,36 @@ try {
     assert.equal(denied.status(),303);
     assert.equal(denied.headers().location,login+"&reference="+reference);
     assert.match(denied.headers()["cache-control"],/no-store/);
+    // The production image must retain its privacy policy outside ticket routes.
+    const policy=denied.headers()["referrer-policy"];
+    assert.equal(policy,"same-origin");
+    assert.equal((await page.request.get(base+"/help")).headers()["referrer-policy"],"no-referrer");
+    assert.equal((await page.request.get(base+"/help/conversations/1",{maxRedirects:0})).headers()["referrer-policy"],policy);
+    // Reproduce a native form navigation using the actual ticket route's policy.
+    // Use a disposable loopback fixture; no authenticated session or Chatwoot writes.
+    const formPage=await browser.newPage({javaScriptEnabled:false});
+    let submittedOrigin;
+    const fixture=createServer((req,res)=>{
+      if(req.method==="POST"){
+        submittedOrigin=req.headers.origin;
+        res.end("Fixture submitted");
+      }else{
+        res.writeHead(200,{"Referrer-Policy":policy,"Content-Type":"text/html"});
+        res.end('<form method="post" action="'+ticket+'"><button>Send ticket</button></form>');
+      }
+    });
+    try{
+      fixture.listen(0,"127.0.0.1");
+      await once(fixture,"listening");
+      const fixtureOrigin="http://127.0.0.1:"+fixture.address().port;
+      await formPage.goto(fixtureOrigin+ticket);
+      await formPage.getByRole("button",{name:"Send ticket"}).click();
+      await formPage.getByText("Fixture submitted").waitFor();
+      assert.equal(submittedOrigin,fixtureOrigin,"Native support POST must carry the actual origin");
+    }finally{
+      await formPage.close();
+      fixture.close();
+    }
     for(const query of ["?reference="+encodeURIComponent("https://evil.invalid"),
                         "?reference="+reference+"&reference="+reference]){
       const invalid=await page.request.get(base+ticket+query,{maxRedirects:0});
