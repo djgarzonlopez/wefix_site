@@ -14,7 +14,7 @@ import {guides,guideArticles,relatedArticles,articleLinks,suggestedGuides,ticket
 import {SupportClient,topics,admitted} from "./support.mjs";
 import {validSupportReference,ticketPath,ticketSignInPath,ticketMessage} from "./support-reference.mjs";
 import {Unavailable,NotFound,validId,slugOK} from "./provider.mjs";
-import {esc,page,helpNav,signIn,contactNote,PHOTO_TOOL_URL} from "./ui.mjs";
+import {esc,page,helpNav,signIn,contactNote,publicHelpPage,photoToolPreview} from "./ui.mjs";
 import {Telemetry,authorized,logsConfigured} from "./telemetry.mjs";
 import {websiteBilling,registerBillingPreview} from "./billing-preview.mjs";
 import {billingWorker} from "./billing-worker.mjs";
@@ -91,7 +91,7 @@ async function user(req,res,next) {
   const u=await identity(req);
   if(!u) {
     if(req.path.startsWith("/api/"))return res.status(401).json({error:"Please sign in"});
-    return res.redirect(303,req.path.startsWith("/billing/")?"/sign-in?next=billing":req.method==="GET"&&req.path==="/help/conversations/new"?ticketSignInPath(req.query.reference):"/sign-in?next=tickets");
+    return res.redirect(303,req.path==="/app"?"/sign-in?next=app":req.path.startsWith("/billing/")?"/sign-in?next=billing":req.method==="GET"&&req.path==="/help/conversations/new"?ticketSignInPath(req.query.reference):"/sign-in?next=tickets");
   }
   req.user=u;next();
 }
@@ -119,6 +119,14 @@ async function mutate(req,kind,fn) {
 }
 const hidden=u=>'<input type="hidden" name="csrf" value="'+csrf(u)+'"><input type="hidden" name="nonce" value="'+nonce()+'">';
 const ticketPage=(title,body)=>page(title,helpNav("tickets",true)+body+contactNote(),{privatePage:true});
+// Anonymous Help Centre remains available even if session verification fails.
+async function sendHelp(req,res,title,body){
+  res.set("Cache-Control","private, no-store");
+  res.vary("Cookie");
+  let signedIn=false;
+  try{signedIn=Boolean(await identity(req));}catch{/* Fail closed for support links. */}
+  res.send(publicHelpPage(title,body,signedIn));
+}
 const supportForm=(action,u,body)=>'<form method="post" class="stack" action="'+action+'">'+hidden(u)+body+'</form>';
 const articleCard=a=>'<article class="app-panel"><h3><a href="/help/articles/'+esc(a.slug)+'">'+esc(a.title)+'</a></h3><p>'+esc(a.description)+'</p></article>';
 function searchableCard(a,record,hidden){
@@ -144,27 +152,27 @@ app.get("/help",async(req,res)=>{
   // No-store for user-entered queries. The browser enhancement searches the
   // existing public cards locally; without JS the GET form still works.
   if(active)noStore(res);
-  res.send(page("Help Centre",helpNav()+'<h1>How can we help?</h1>'+content+contactNote()));
+  await sendHelp(req,res,"Help Centre",'<h1>How can we help?</h1>'+content);
 });
 app.get("/help/guides/:context",async(req,res)=>{
   const context=req.params.context;
   if(!Object.hasOwn(guides,context))throw new NotFound();
   const data=await getHelp(),guide=guides[context],articles=guideArticles(data,context);
-  res.send(page(guide.title,helpNav()+'<p><a href="/help">All topics</a></p><h1>'+esc(guide.title)+'</h1>'+
-    (articles.length?'<h2>Suggested articles</h2><div class="help-grid">'+articles.map(articleCard).join("")+'</div>':'<p role="status">There are no published guides for this topic yet.</p><p><a href="/help">Browse all articles</a></p>')+contactNote()));
+  await sendHelp(req,res,guide.title,'<p><a href="/help">All topics</a></p><h1>'+esc(guide.title)+'</h1>'+
+    (articles.length?'<h2>Suggested articles</h2><div class="help-grid">'+articles.map(articleCard).join("")+'</div>':'<p role="status">There are no published guides for this topic yet.</p><p><a href="/help">Browse all articles</a></p>'));
 });
 app.get("/help/categories/:slug",async(req,res)=>{
   if(!slugOK(req.params.slug))throw new NotFound();
   const data=await getHelp(),c=data.categories.find(c=>c.slug===req.params.slug);
   if(!c)throw new NotFound();
-  res.send(page(c.name,helpNav()+'<p><a href="/help">All categories</a></p><h1>'+esc(c.name)+'</h1><p>'+esc(c.description)+'</p>'+data.articles.filter(a=>a.category===c.slug).map(articleCard).join("")+contactNote()));
+  await sendHelp(req,res,c.name,'<p><a href="/help">All categories</a></p><h1>'+esc(c.name)+'</h1><p>'+esc(c.description)+'</p>'+data.articles.filter(a=>a.category===c.slug).map(articleCard).join(""));
 });
 app.get("/help/articles/:slug",async(req,res)=>{
   if(!slugOK(req.params.slug))throw new NotFound();
   const data=await getHelp(),a=data.articles.find(a=>a.slug===req.params.slug);
   if(!a)throw new NotFound();
   const related=relatedArticles(data,a);
-  res.send(page(a.title,helpNav()+'<p><a href="/help/categories/'+esc(a.category)+'">Back to category</a></p><article class="article"><h1>'+esc(a.title)+'</h1>'+markdown(a.content)+'</article>'+(related.length?'<section class="app-panel"><h2>Related articles</h2>'+articleLinks(related)+'</section>':'')+contactNote()));
+  await sendHelp(req,res,a.title,'<p><a href="/help/categories/'+esc(a.category)+'">Back to category</a></p><article class="article"><h1>'+esc(a.title)+'</h1>'+markdown(a.content)+'</article>'+(related.length?'<section class="app-panel"><h2>Related articles</h2>'+articleLinks(related)+'</section>':''));
 });
 app.get("/help/conversations",user,async(req,res)=>{
   const records=await readSupport(req,()=>new SupportClient().list(req.user));
@@ -202,14 +210,16 @@ app.post("/help/conversations/:id/status",user,verifyForm,async(req,res)=>{
 });
 app.get("/sign-in",async(req,res)=>{
   noStore(res);
-  const billingNext=req.query.next==="billing";
+  const billingNext=req.query.next==="billing",upload=req.query.next==="app";
   const newTicket=req.query.next==="new-ticket",reference=validSupportReference(req.query.reference)?req.query.reference:"";
-  if(await identity(req))return res.redirect(303,billingNext?"/billing/checkout":newTicket?ticketPath(reference):"/help/conversations");
-  res.send(signIn(Boolean(req.query.error),billingNext,newTicket,reference));
+  if(await identity(req))return res.redirect(303,upload?"/app":billingNext?"/billing/checkout":newTicket?ticketPath(reference):"/help/conversations");
+  res.send(signIn(Boolean(req.query.error),billingNext,newTicket,reference,upload));
 });
-// Preserve the incumbent customer journey. The new processing prototype
-// is deliberately not mounted in this hosting-only release.
-app.get("/app",(_req,res)=>{noStore(res);res.redirect(303,PHOTO_TOOL_URL);});
+// The native page is session-gated; the processing APIs remain unmounted.
+app.get("/app",user,async(_req,res)=>{
+  const html=await readFile(path.join(root,"server","photo-tool.html"),"utf8");
+  res.type("html").send(photoToolPreview(html));
+});
 app.use(["/api/wefix","/api/wefix-media","/api/waitlist"],(_req,res)=>{
   noStore(res);res.status(404).json({error:"Not found"});
 });

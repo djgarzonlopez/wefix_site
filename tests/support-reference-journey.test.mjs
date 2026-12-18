@@ -27,6 +27,7 @@ test("Google continuation uses fixed destinations and retains ticket reference",
     [{"data-new-ticket-signin":"","data-support-reference":reference},ticketPath(reference)],
     [{"data-new-ticket-signin":"","data-support-reference":"https://evil.invalid"},ticketPath()],
     [{"data-billing-signin":""},"/billing/checkout"],
+    [{"data-app-signin":""},"/app"],
     [{},"/help/conversations"]
   ]){
     let handler,body;
@@ -34,6 +35,7 @@ test("Google continuation uses fixed destinations and retains ticket reference",
     vm.runInNewContext(code,{document:{addEventListener:(_,fn)=>handler=fn},fetch:async(_,init)=>{body=JSON.parse(init.body);return {ok:true,json:async()=>({url:"https://accounts.google.com/test"})};},URL,location:{assign:()=>{}}});
     await handler({target:{closest:()=>button}});
     assert.equal(body.callbackURL,expected);
+    if(expected==="/app")assert.equal(body.errorCallbackURL,"/sign-in?next=app&error=1");
     if(attrs["data-support-reference"]===reference)assert.equal(body.errorCallbackURL,ticketSignInPath(reference).replace("&reference=","&error=1&reference="));
   }
 });
