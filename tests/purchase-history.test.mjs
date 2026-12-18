@@ -15,12 +15,10 @@ test("unsupported currency formatting does not invent a decimal amount",()=>{
   assert.equal(purchaseView({...purchase,state:"paid",currency:"jpy"}).amount,"500 minor units (JPY)");
 });
 
-test("test payment history never describes synthetic receipts as spendable credits",()=>{
-  const recorded=purchaseView({...purchase,state:"fulfilled"},"test");
-  assert.equal(recorded.label,"Test credits recorded");
-  assert.match(recorded.detail,/cannot be spent/);
-  const paid=purchaseView({...purchase,state:"paid"},"test");
-  assert.equal(paid.label,"Test payment received");
-  assert.match(paid.detail,/cannot be spent/);
+test("history uses identical receipt and allocation copy regardless of payment mode",()=>{
+  for(const state of ["paid","fulfilled","review"]){
+    assert.deepEqual(purchaseView({...purchase,state},"test"),purchaseView({...purchase,state},"live"));
+    assert.doesNotMatch(purchaseView({...purchase,state},"test").detail,/test|spendable/i);
+  }
   assert.throws(()=>purchaseView({...purchase,state:"paid"},"unknown"));
 });

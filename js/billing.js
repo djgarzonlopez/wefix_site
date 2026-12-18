@@ -56,7 +56,7 @@ const poller=statusPoller({
   },
   onExhausted:()=>{
     $("check-status").hidden=lastState==="paid";
-    say(lastState==="paid"?(mode==="test"?"Test payment verified. Test credits are still being recorded automatically. You can check your purchase history later.":"Payment verified. Credits are still being added automatically. You can leave this page and check your purchase history later."):"Payment is not yet verified. You can check the existing purchase again or return to your purchase history.");
+    say(lastState==="paid"?"Payment verified. Credits are still being added automatically. You can leave this page and check your purchase history later.":"Payment is not yet verified. You can check the existing purchase again or return to your purchase history.");
   }
 });
 function visibility(){
@@ -67,6 +67,7 @@ document.addEventListener?.("visibilitychange",visibility);
 globalThis.addEventListener?.("pagehide",()=>poller.stop());
 visibility();
 function closeElement(){
+  $("payment-loading").hidden=true;
   element?.destroy();element=null;actions=null;quote=null;
   $("payment").hidden=true;$("pay").disabled=true;
 }
@@ -82,8 +83,8 @@ function renderStatus(p,fromPoll=false){
   ready=true;returnUnverified=false;lastState=p.state;
   closeElement();$("packages").hidden=true;$("retry").hidden=true;$("cancel-checkout").hidden=true;$("buy-more").hidden=true;
   $("check-status").hidden=true;
-  if(p.state==="fulfilled"){clearAttempt();$("buy-more").hidden=false;say(mode==="test"?"Test payment verified. Test credits recorded; no spendable credits added.":"Payment verified. Your credits are available.");}
-  else if(p.state==="paid"){confirmed=true;say(mode==="test"?"Test payment verified. Your test credits are being added; these will not be spendable.":"Payment verified. Your credits are being added.");if(!fromPoll)poller.start(p.id);}
+  if(p.state==="fulfilled"){clearAttempt();$("buy-more").hidden=false;say("Payment verified. Your credits have been added.");globalThis.dispatchEvent?.(new Event("wefix:credits-changed"));}
+  else if(p.state==="paid"){confirmed=true;say("Payment verified. Your credits are being added.");if(!fromPoll)poller.start(p.id);}
   else if(p.state==="review"){poller.stop();confirmed=true;say("Your payment requires review. Do not pay again.");}
   else if(p.state==="expired")showPackages("This checkout closed without payment. You can choose another package.");
   else {
@@ -117,7 +118,7 @@ async function check(){
       }catch{}
     }
     if(!recovered){say(lastState==="paid"?"Payment verified. Unable to refresh credit allocation. Please check again; do not pay again.":"Unable to verify payment yet. Please check again. Do not pay again.");$("check-status").hidden=false;$("cancel-checkout").hidden=true;}
-  }finally{busy=false;$("check-status").disabled=false;$("cancel-checkout").disabled=false;}
+  }finally{busy=false;$("payment-loading").hidden=true;$("check-status").disabled=false;$("cancel-checkout").disabled=false;}
 }
 async function cancelCheckout(){
   if(!attempt||busy)return;
@@ -135,6 +136,7 @@ async function cancelCheckout(){
 async function start(pkg){
   if(!ready||busy||confirmed||!validPackage(pkg?.id)||attempt&&attempt.packageId!==pkg.id)return;
   poller.stop();lastState=null;busy=true;$("retry").hidden=true;$("packages").hidden=true;$("cancel-checkout").hidden=true;$("buy-more").hidden=true;$("pay").disabled=true;
+  $("payment-loading-label").textContent="Loading secure payment form…";$("payment-loading").hidden=false;say("");
   let verify=false;
   try{
     if(!attempt)remember({packageId:pkg.id,purchaseId:crypto.randomUUID()});
@@ -147,7 +149,7 @@ async function start(pkg){
     actions=initialized.actions;element=initialized.element;
     $("payment").hidden=false;$("quote").textContent=quote.credits+" credits — "+initialized.total;
     element.mount($("payment-element"));$("pay").textContent="Pay "+initialized.total;$("pay").disabled=false;
-    $("cancel-checkout").hidden=false;say("");
+    $("payment-loading").hidden=true;$("cancel-checkout").hidden=false;say("");
   }catch(err){
     closeElement();
     if(err?.status===409){
@@ -231,10 +233,10 @@ $("pay").onclick=async()=>{
     const outstanding=await outstandingPurchase();
     if(outstanding){remember({purchaseId:outstanding.id,packageId:outstanding.packageId,confirming:true});confirmed=true;await check();return;}
     if(attempt){confirmed=true;await check();return;}
-    if(returnUnverified){say("Unable to verify the returned payment. Check your purchase history before paying again.");return;}
+    if(returnUnverified){$("payment-loading").hidden=true;say("Unable to verify the returned payment. Check your purchase history before paying again.");return;}
     showPackages("");
   }catch{
-    ready=false;$("packages").hidden=true;
+    ready=false;$("packages").hidden=true;$("payment-loading").hidden=true;
     say(returnUnverified?"Unable to verify the returned payment. Check your purchase history before paying again.":"Checkout unavailable. Return to your account and try again.");
   }
 })();

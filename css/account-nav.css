@@ -23,3 +23,12 @@
 #card-setup-form,#card-edit-form { margin-top:1rem; padding:1rem; border:1px solid #dfe1ea; border-radius:.75rem; }
 #card-payment-element { margin-block:1rem; }
 .wefix-saved-cards li p { margin:.25rem 0; }
+
+.wefix-account-content { max-width:44rem; }
+.wefix-account-content > h1 { margin-bottom:.5rem; }
+.wefix-section-title { margin:0 0 .65rem; font-size:clamp(1.6rem,3vw,2.1rem); }
+.wefix-payment-loading { display:flex; align-items:center; justify-content:center; gap:.75rem; min-height:7rem; }
+.wefix-payment-loading[hidden] { display:none; }
+.wefix-spinner { width:1.4rem; height:1.4rem; border:3px solid #dfe1ea; border-top-color:var(--accent,#4b42de); border-radius:50%; animation:wefix-spin .8s linear infinite; flex-shrink:0; }
+@keyframes wefix-spin { to { transform:rotate(360deg); } }
+@media(prefers-reduced-motion:reduce) { .wefix-spinner { animation:none; } }

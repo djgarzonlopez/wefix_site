@@ -38,6 +38,23 @@ test("Stripe account, Price and Checkout Session use the pinned API and stable i
   await assert.rejects(stripeClient(config,async()=>Response.json({id:"acct_other"})).account());
   await assert.rejects(stripeClient(config,async()=>Response.json({id:pkg.price,unit_amount:1})).price(pkg));
 });
+test("new opted-in Checkout reservations offer Stripe saving without changing legacy idempotent request parameters",async()=>{
+  const requests=[];
+  const stripe=stripeClient(config,async(_url,opt)=>{requests.push(opt);return Response.json(s);});
+  const owned={...p,stripe_customer_id:"cus_example"};
+  await stripe.create(owned,"https://wefix.pics");
+  await stripe.create({...owned,save_payment_method:true},"https://wefix.pics");
+  await stripe.create({...owned,save_payment_method:true},"https://wefix.pics");
+  assert.equal(requests[0].body.has("saved_payment_method_options[payment_method_save]"),false);
+  assert.equal(requests[1].body.get("saved_payment_method_options[payment_method_save]"),"enabled");
+  assert.equal(requests[1].body.get("customer"),"cus_example");
+  assert.equal(requests[1].body.has("payment_intent_data[setup_future_usage]"),false);
+  assert.equal(requests[1].body.toString(),requests[2].body.toString());
+  assert.equal(requests[1].headers["Idempotency-Key"],requests[2].headers["Idempotency-Key"]);
+  const live=stripeClient({...config,mode:"live"},async(_url,opt)=>{requests.push(opt);return Response.json(s);});
+  await live.create({...owned,save_payment_method:true},"https://wefix.pics");
+  assert.equal(requests[3].body.has("saved_payment_method_options[payment_method_save]"),false);
+});
 test("raw body signature, timestamp and strict hex length",()=>{
   const raw=Buffer.from(JSON.stringify({id:"evt_example",type:"checkout.session.completed",livemode:false,data:{object:s}}));
   const now=1700000000;

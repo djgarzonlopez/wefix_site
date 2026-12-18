@@ -86,6 +86,7 @@ export function stripeClient(config,fetchImpl=fetch){
       "line_items[0][price]":p.price_id,"line_items[0][quantity]":1,
       ...(p.stripe_customer_id?{customer:p.stripe_customer_id}:{customer_email:p.email}),client_reference_id:p.id,"metadata[wefix_purchase_id]":p.id,
       "payment_intent_data[metadata][wefix_purchase_id]":p.id,
+      ...(p.save_payment_method===true&&p.stripe_customer_id&&config.mode==="test"?{"saved_payment_method_options[payment_method_save]":"enabled"}:{}),
       return_url:origin+"/billing/return?session_id={CHECKOUT_SESSION_ID}"}}),
     session:id=>request("/checkout/sessions/"+encodeURIComponent(id)),
     sessionsForCustomer:(customer,since,cursor)=>request("/checkout/sessions",{params:{customer,"created[gte]":since,limit:100,...(cursor?{starting_after:cursor}:{})}}),

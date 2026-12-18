@@ -33,13 +33,13 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   if(!["test","live"].includes(config.mode))throw fail(503);
   const accountPage=(html,active)=>html.replace(/<header class="top">[\s\S]*?<\/header>/,accountHeader("account"))
     .replace("</head>",'<link rel="stylesheet" href="/css/account-nav.css"><script src="/js/auth.js" defer></script><script type="module" src="/js/account-ui.js"></script></head>')
-    .replace(/(<main[^>]*>)/,'$1'+accountSubnav(active));
+    .replace("<h1>Account</h1>","<h1>Account</h1>"+accountSubnav(active));
   const checkoutPage=async(_req,res)=>{
     noStore(res);
     // Scoped to the payment document; never relax the marketing/help CSP.
     res.set("Content-Security-Policy","default-src 'self'; script-src 'self' https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://js.stripe.com https://stripe.com; font-src 'self'; connect-src 'self' https://api.stripe.com https://r.stripe.com https://m.stripe.network; frame-src https://js.stripe.com https://hooks.stripe.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'");
     const html=await readFile(fileURLToPath(new URL("./checkout.html",import.meta.url)),"utf8");
-    res.type("html").send(accountPage(config.mode==="test"?html.replace('id="test-mode-notice" hidden','id="test-mode-notice"'):html,"buy"));
+    res.type("html").send(accountPage(html,"buy"));
   };
   app.get("/billing/checkout",user,checkoutPage);
   app.get("/billing/return",user,checkoutPage);

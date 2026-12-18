@@ -4,13 +4,14 @@ const id="a82d84b4-9a65-4e78-b055-315b7ba5e218",ownerScope="a".repeat(64),key="w
 const pkg={id:"small",credits:10,amount:100,currency:"eur"};
 const pending={id,packageId:pkg.id,state:"pending",cancellable:true,resumable:true};
 let scenario=0;
-async function browser({outstanding=pending,cancelResult={...pending,state:"expired"},initialStorage=[],recovery=pending,statuses=[],storageBlocked=false,returnQuery="",returnResult=null,outstandingGate=null,rawOutstanding=false},run){
+async function browser({outstanding=pending,cancelResult={...pending,state:"expired"},initialStorage=[],recovery=pending,statuses=[],storageBlocked=false,returnQuery="",returnResult=null,outstandingGate=null,rawOutstanding=false,checkoutGate=null},run){
   const original=new Map(),storage=new Map(initialStorage),calls=[],nodes=new Map(),timers=new Map(),listeners=new Map();
   let timerId=0;const replaced=[];
   function install(name,value){original.set(name,Object.getOwnPropertyDescriptor(globalThis,name));Object.defineProperty(globalThis,name,{value,configurable:true,writable:true});}
   const node=()=>({hidden:true,disabled:false,textContent:"",children:[],append(child){this.children.push(child);}});
   const get=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);};
   get("packages").hidden=false;
+  const events=[];install("dispatchEvent",event=>{events.push(event.type);return true;});
   const doc={getElementById:get,createElement:node,visibilityState:"visible",addEventListener:(name,fn)=>listeners.set(name,fn)};
   install("document",doc);
   install("setTimeout",(fn,ms)=>{const n=++timerId;timers.set(n,{fn,ms});return n;});
@@ -22,6 +23,7 @@ async function browser({outstanding=pending,cancelResult={...pending,state:"expi
   install("fetch",async(path,options)=>{
     calls.push({path,options});
     if(path.endsWith("/packages"))return Response.json({mode:"test",account:"acct_fixture",ownerScope,packages:[pkg]});
+    if(path.endsWith("/checkout")&&checkoutGate){await checkoutGate;return Response.json({error:"unavailable"},{status:503});}
     if(path.endsWith("/return"))return returnResult?Response.json(returnResult):Response.json({error:"unavailable"},{status:503});
     if(path.endsWith("/outstanding")){if(outstandingGate)await outstandingGate;return Response.json(rawOutstanding?outstanding:{purchase:outstanding});}
     if(path.endsWith("/recover"))return recovery===null?Response.json({error:"missing"},{status:404}):Response.json(recovery);
@@ -38,7 +40,7 @@ async function browser({outstanding=pending,cancelResult={...pending,state:"expi
     await until(()=>calls.some(c=>c.path.endsWith("/outstanding"))||calls.some(c=>c.path.endsWith("/return"))||get("billing-status").textContent.startsWith("Unable to verify"));
     // Allow the initialization and JSON-response promises to settle.
     await new Promise(resolve=>setImmediate(resolve));
-    await run({get,calls,storage,until,timers,doc,listeners,replaced,advance:async()=>{const first=timers.entries().next().value;assert.ok(first,"Expected scheduled poll");timers.delete(first[0]);first[1].fn();await new Promise(resolve=>setImmediate(resolve));}});
+    await run({get,calls,storage,until,timers,doc,listeners,replaced,events,advance:async()=>{const first=timers.entries().next().value;assert.ok(first,"Expected scheduled poll");timers.delete(first[0]);first[1].fn();await new Promise(resolve=>setImmediate(resolve));}});
   }finally{for(const [name,descriptor] of original){if(descriptor)Object.defineProperty(globalThis,name,descriptor);else delete globalThis[name];}}
 }
 test("verified cancellation exposes fresh packages without creating another payment",async()=>{
@@ -60,7 +62,7 @@ test("payment winning the cancellation race stays in fulfilment, not fresh check
     await get("cancel-checkout").onclick();
     assert.equal(get("packages").hidden,true);
     assert.equal(get("cancel-checkout").hidden,true);
-    assert.match(get("billing-status").textContent,/test credits are being added/i);
+    assert.match(get("billing-status").textContent,/credits are being added/i);
   });
 });
 test("ambiguous cancellation cannot expose a fresh checkout",async()=>{
@@ -83,13 +85,14 @@ test("another signed-in account does not reuse stored checkout attempts",async()
 });
 
 test("paid checkout completes automatically using only local read-only status",async()=>{
-  await browser({recovery:{...pending,state:"paid"},statuses:[{...pending,state:"paid"},{...pending,state:"fulfilled"}]},async({get,calls,storage,until,timers,advance} )=>{
+  await browser({recovery:{...pending,state:"paid"},statuses:[{...pending,state:"paid"},{...pending,state:"fulfilled"}]},async({get,calls,storage,until,timers,advance,events} )=>{
     await until(()=>timers.size===1);
     assert.equal(get("packages").hidden,true);
     await advance();assert.equal(timers.size,1);
     await advance();await until(()=>!get("buy-more").hidden);
     assert.equal(timers.size,0);assert.equal(storage.has(key),false);
-    assert.match(get("billing-status").textContent,/no spendable credits added/);
+    assert.match(get("billing-status").textContent,/credits have been added/);
+    assert.deepEqual(events,["wefix:credits-changed"]);
     const polls=calls.filter(c=>c.path.endsWith("/"+id));
     assert.equal(polls.length,2);
     assert.ok(polls.every(c=>!c.options.method));
@@ -168,7 +171,7 @@ test("unverified return with no known purchase or a stale stored reference never
 test("successful verified return renders fulfilled state without another provider reconciliation",async()=>{
   await browser({returnQuery:"?session_id=cs_test_fixture",returnResult:{...pending,state:"fulfilled"},storageBlocked:true},async({get,until,calls})=>{
     await until(()=>!get("buy-more").hidden);
-    assert.match(get("billing-status").textContent,/no spendable credits added/);
+    assert.match(get("billing-status").textContent,/credits have been added/);
     assert.deepEqual(calls.map(c=>c.path),["/api/billing/packages","/api/billing/return"]);
   });
 });
@@ -178,5 +181,17 @@ test("ambiguous return parameter is rejected without provider access",async()=>{
     assert.equal(get("packages").hidden,true);
     assert.deepEqual(calls.map(c=>c.path),["/api/billing/packages"]);
     assert.equal(replaced.length,1);
+  });
+});
+
+test("checkout shows a loading indicator immediately while creating a payment form and clears it on recovery",async()=>{
+  let release;const gate=new Promise(resolve=>release=resolve);
+  await browser({outstanding:null,checkoutGate:gate,recovery:null},async({get,until})=>{
+    await until(()=>!get("packages").hidden);
+    const opening=get("package-list").children[0].onclick();
+    assert.equal(get("payment-loading").hidden,false);
+    assert.equal(get("payment-loading-label").textContent,"Loading secure payment form…");
+    release();await opening;
+    assert.equal(get("payment-loading").hidden,true);
   });
 });

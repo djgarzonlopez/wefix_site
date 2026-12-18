@@ -31,6 +31,8 @@ export async function migratePurchases(pool){
     ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS stripe_customer_id text;
     ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS session_tracking_required boolean NOT NULL DEFAULT false;
     ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS session_create_started_at timestamptz;
+    -- Preserve the exact provider request for all legacy reservations and retries.
+    ALTER TABLE wefix_purchases ADD COLUMN IF NOT EXISTS save_payment_method boolean NOT NULL DEFAULT false;
     CREATE TABLE IF NOT EXISTS wefix_stripe_customers (
       user_id text NOT NULL,
       subject text NOT NULL,

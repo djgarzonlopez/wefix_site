@@ -18,9 +18,7 @@ export function purchaseView(p,mode="live"){
   const amount=["EUR","USD","GBP","CAD","AUD"].includes(currency)?
     new Intl.NumberFormat(undefined,{style:"currency",currency}).format(p.amount/100):
     p.amount+" minor units ("+currency+")";
-  const copy=mode==="test"&&p.state==="fulfilled"?{label:"Test credits recorded",detail:"Test payment verified. These credits cannot be spent."}:
-    mode==="test"&&p.state==="paid"?{label:"Test payment received",detail:"Test credits will be recorded automatically and cannot be spent."}:{};
-  return {...purchaseStates[p.state],...copy,id:p.id,credits:p.credits,amount,date:date.toLocaleString()};
+  return {...purchaseStates[p.state],id:p.id,credits:p.credits,amount,date:date.toLocaleString()};
 }
 if(typeof document!=="undefined"){
   const $=id=>document.getElementById(id);
@@ -65,9 +63,7 @@ if(typeof document!=="undefined"){
       try{cards=data.items.map(card);}catch(err){mode=previousMode;throw err;}
       if(append)list.append(...cards);else list.replaceChildren(...cards);
       seen=ids;nextCursor=data.nextCursor;older.hidden=!nextCursor;refresh.hidden=true;
-      $("history-caption").textContent=mode==="test"?
-        "Stripe test payments only. Recorded test credits cannot be spent. Purchases are shown newest first.":
-        "Purchases are shown newest first. Only verified payments are shown.";
+      $("history-caption").textContent="Purchases are shown newest first. Only verified payments are shown.";
       status.textContent=seen.size?(append&&!nextCursor?"All purchases loaded.":""):"No purchases yet.";
     }catch{refresh.hidden=append;status.textContent=append?"Unable to load older purchases. Please try again.":"Unable to load purchase history. Please try again.";}
     finally{busy=false;refresh.disabled=false;older.disabled=false;list.setAttribute("aria-busy","false");}
