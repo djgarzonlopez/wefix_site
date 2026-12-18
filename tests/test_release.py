@@ -109,6 +109,26 @@ class ReleaseContract(unittest.TestCase):
         with self.assertRaises(release.Hold):
             release.validate_config(c)
 
+    def test_registry_supports_opaque_installation_tokens(self):
+        env = fixture()
+        env.update(RELEASE_TAG="v1.0.0", RELEASE_SHA="a"*40,
+                   WEFIX_IMAGE=release.REPOSITORY+"@sha256:"+"b"*64,
+                   REGISTRY_USER="github-actions[bot]")
+        # Synthetic, non-secret stateless installation token including JWT
+        # separators, base64url punctuation and more than 1024 characters.
+        token = "ghs_12345_eyJhbGciOiJSUzI1NiJ9." + "a-"*650 + ".signature_0123"
+        for good in ("ghs_"+"a"*36, token):
+            result = subprocess.run([sys.executable, "-I", str(ROOT/"deploy/website/release.py"), "--emit"],
+                                    cwd=ROOT, env={**env, "REGISTRY_TOKEN":good},
+                                    capture_output=True, check=True)
+            payload = json.loads(result.stdout)
+            self.assertEqual(payload["registry"]["token"], good)
+            release.validate_payload(payload)
+        for bad in ("a"*8193, token+"\n", token+" ", token+";", token+"$"):
+            with self.assertRaises(release.Hold) as e:
+                release.validate_payload({**payload, "registry":{**payload["registry"], "token":bad}})
+            self.assertEqual(str(e.exception), "Invalid temporary registry identity")
+
     def test_exact_release_and_bundle(self):
         r={"tag":"v1.0.0","sha":"a"*40,"image":release.REPOSITORY+"@sha256:"+"b"*64}
         payload={"release":r,"config":fixture(),

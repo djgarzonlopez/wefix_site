@@ -217,8 +217,11 @@ def validate_payload(payload, *, scope="production"):
             "Invalid release file size")
     registry = payload["registry"]
     require(isinstance(registry, dict) and set(registry) == {"user", "token"}, "Invalid registry credentials")
+    # GitHub installation tokens can now be stateless JWT-based ghs_APPID_JWT
+    # values. Treat them as opaque bounded ASCII, not fixed-length secrets;
+    # Docker receives the token only via stdin, never args or logs.
     require(matches(r"[A-Za-z0-9-]{1,80}(?:\[bot\])?", registry["user"]) and
-            matches(r"[A-Za-z0-9_]{20,1024}", registry["token"]), "Invalid temporary registry identity")
+            matches(r"[A-Za-z0-9_.-]{20,8192}", registry["token"]), "Invalid temporary registry identity")
 
 
 def render_config(c, *, scope="production"):
