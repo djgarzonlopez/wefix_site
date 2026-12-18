@@ -12,12 +12,12 @@ export function admitted(env=process.env) {
   return env.CHATWOOT_BASE_URL===BASE && env.CHATWOOT_ACCOUNT_ID===String(ACCOUNT) && env.CHATWOOT_INBOX_ID===String(INBOX) &&
     tokenOK(token) && /^v2:[a-f0-9]{64}$/.test(marker||"") && timingSafeEqual(Buffer.from(marker),Buffer.from(admissionValue(token)));
 }
-export const identifier=u=>"wefix-user:"+u.id;
+export const identifier=(u,environment)=> (environment==="uat"?"wefix-uat-user:":"wefix-user:")+u.id;
 const emailMatches=(c,u)=>typeof c?.email==="string" && c.email.toLowerCase()===u.email.toLowerCase();
-const contactMatches=(c,u)=>validId(c?.id) && c.identifier===identifier(u) && c.blocked!==true && emailMatches(c,u);
-export function matches(record,contact,user) {
+const contactMatches=(c,u,environment)=>validId(c?.id) && c.identifier===identifier(u,environment) && c.blocked!==true && emailMatches(c,u);
+export function matches(record,contact,user,environment) {
   return validId(record?.id) && record.account_id===ACCOUNT && record.inbox_id===INBOX &&
-    record.meta?.sender?.id===contact.id && record.meta.sender.identifier===identifier(user);
+    record.meta?.sender?.id===contact.id && record.meta.sender.identifier===identifier(user,environment);
 }
 export function publicMessage(m,cid) {
   if(m?.private!==false || m.inbox_id!==INBOX || m.conversation_id!==cid ||
@@ -37,6 +37,7 @@ const incoming=content=>({content,message_type:"incoming",private:false,content_
 export class SupportClient {
   constructor(env=process.env,fetchImpl=fetch) {
     if(!admitted(env)) throw new Unavailable();
+    this.environment=env.MAI_LOGS_ENVIRONMENT==="uat"?"uat":"production";
     this.token=env.CHATWOOT_API_ACCESS_TOKEN;this.fetchImpl=fetchImpl;this.deadline=Date.now()+20000;
   }
   request(path,method="GET",body) {
@@ -44,11 +45,11 @@ export class SupportClient {
     return jsonRequest(BASE+"/api/v1/accounts/"+ACCOUNT+path,{method,headers:{accept:"application/json",api_access_token:this.token,...(body?{"content-type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{})},this.fetchImpl);
   }
   async find(user) {
-    const raw=await this.request("/contacts/search?q="+encodeURIComponent(identifier(user))+"&page=1&include_contact_inboxes=true");
-    const found=items(raw,15).filter(c=>c.identifier===identifier(user));
+    const raw=await this.request("/contacts/search?q="+encodeURIComponent(identifier(user,this.environment))+"&page=1&include_contact_inboxes=true");
+    const found=items(raw,15).filter(c=>c.identifier===identifier(user,this.environment));
     if(found.length>1 || (!found.length && raw.meta?.has_more)) throw new Unavailable();
     if(!found.length) return null;
-    if(!contactMatches(found[0],user)) throw new Unavailable();
+    if(!contactMatches(found[0],user,this.environment)) throw new Unavailable();
     return found[0];
   }
   source(contact) {
@@ -63,11 +64,11 @@ export class SupportClient {
     let c=await this.find(user);
     if(!c) {
       try {
-        const raw=await this.request("/contacts","POST",{inbox_id:INBOX,identifier:identifier(user),name:text(user.name,120)||"WeFix customer",email:user.email,additional_attributes:{wefix_source:"help-centre"}});
+        const raw=await this.request("/contacts","POST",{inbox_id:INBOX,identifier:identifier(user,this.environment),name:text(user.name,120)||"WeFix customer",email:user.email,additional_attributes:{wefix_source:"help-centre",wefix_environment:this.environment}});
         c=raw?.payload?.contact;
       } catch(e) {if(!(e instanceof ProviderError)||e.status!==422)throw e;c=await this.find(user);}
     }
-    if(!contactMatches(c,user)) throw new Unavailable();
+    if(!contactMatches(c,user,this.environment)) throw new Unavailable();
     let source=this.source(c);
     if(!source) {
       try {
@@ -83,7 +84,7 @@ export class SupportClient {
     if(!contact || !this.source(contact)) return [];
     try {
       const raw=await this.request("/contacts/"+contact.id+"/conversations"+(cid?"?conversation_id="+cid:""));
-      return items(raw,cid?3:25).filter(r=>matches(r,contact,user));
+      return items(raw,cid?3:25).filter(r=>matches(r,contact,user,this.environment));
     } catch(e) {if(cid && e instanceof ProviderError && e.status===404)return [];throw e;}
   }
   async owned(user,cid) {
@@ -95,8 +96,8 @@ export class SupportClient {
   async list(user) {return (await this.records(user)).map(summary);}
   async create(user,subject,topic,message) {
     const {contact,source}=await this.ensure(user);
-    const raw=await this.request("/conversations","POST",{source_id:source,inbox_id:INBOX,contact_id:contact.id,status:"open",additional_attributes:{wefix_source:"help-centre",wefix_subject:subject,wefix_topic:topic},custom_attributes:{},message:incoming(message)});
-    if(!matches(raw,contact,user))throw new Unavailable();
+    const raw=await this.request("/conversations","POST",{source_id:source,inbox_id:INBOX,contact_id:contact.id,status:"open",additional_attributes:{wefix_source:"help-centre",wefix_subject:this.environment==="uat"?"[UAT] "+subject:subject,wefix_topic:topic,wefix_environment:this.environment},custom_attributes:{},message:incoming(this.environment==="uat"?"[WeFix UAT test ticket]\n"+message:message)});
+    if(!matches(raw,contact,user,this.environment))throw new Unavailable();
     return raw.id;
   }
   async thread(user,cid,before) {
