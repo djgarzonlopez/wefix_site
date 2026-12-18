@@ -1,5 +1,5 @@
 // Account- and mode-scoped commerce service.
-import {randomUUID} from "node:crypto";
+import {randomUUID,createHash} from "node:crypto";
 import {paidSession} from "./stripe.mjs";
 import {checkoutMatches,findUnboundCheckout} from "./checkout-recovery.mjs";
 import {inspectPaymentRisk,holdPaymentRisk,riskReconciler} from "./payment-risk.mjs";
@@ -64,41 +64,95 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     if(saved.rowCount!==1)throw error(409);
     return customer;
   }
-  async function savedCards(user){
+  const providerId=(id,prefix)=>typeof id==="string"&&id.length<=255&&new RegExp("^"+prefix+"_[A-Za-z0-9]+$").exec(id)?.[0]===id;
+  function verifyCard(method,customer,id){
+    const card=method?.card;
+    if(!providerId(method?.id,"pm")||(id&&method.id!==id)||method.customer!==customer.id||method.livemode!==false||method.type!=="card"||
+      !card||typeof card.brand!=="string"||! /^[a-z_]{1,24}$/.test(card.brand)||
+      typeof card.last4!=="string"||! /^\d{4}$/.test(card.last4)||
+      !Number.isInteger(card.exp_month)||card.exp_month<1||card.exp_month>12||
+      !Number.isInteger(card.exp_year)||card.exp_year<2000||card.exp_year>9999)throw error(409);
+    return {id:method.id,brand:card.brand,last4:card.last4,expMonth:card.exp_month,expYear:card.exp_year,
+      isDefault:customer.invoice_settings?.default_payment_method===method.id};
+  }
+  async function cardCustomer(user,create=false){
     if(config.mode!=="test")throw error(404);
+    if((await pool.query("SELECT 1 FROM wefix_account_deletions WHERE user_id=$1",[user.id])).rowCount)throw error(409);
+    if(create){
+      await consumeBudget(pool,user.id);await stripe.account();
+      return customerIdentity(user,user.email);
+    }
     const row=(await pool.query("SELECT * FROM wefix_stripe_customers WHERE user_id=$1 AND stripe_account=$2 AND stripe_mode=$3",[user.id,...scope])).rows[0];
-    if(!row)return {cards:[]};
+    if(!row)return null;
     if(row.subject!==user.subject)throw error(409);
-    if(!row.customer_id)return {cards:[]};
-    await consumeBudget(pool,user.id);
-    await stripe.account();
-    const customer=await resolveStripeCustomer(stripe,row,config.mode);
+    if(!row.customer_id)return null;
+    await consumeBudget(pool,user.id);await stripe.account();
+    return resolveStripeCustomer(stripe,row,config.mode);
+  }
+  async function listCards(customer){
+    if(!customer)return {cards:[]};
     const result=await stripe.cardMethods(customer.id);
     if(result?.object!=="list"||!Array.isArray(result.data)||result.data.length>100||result.has_more!==false)throw error(503);
-    const cards=result.data.map(method=>{
-      const card=method.card;
-      if(method.customer!==customer.id||method.livemode!==false||method.type!=="card"||
-        !card||typeof card.brand!=="string"||! /^[a-z_]{1,24}$/.test(card.brand)||
-        typeof card.last4!=="string"||! /^\d{4}$/.test(card.last4)||
-        !Number.isInteger(card.exp_month)||card.exp_month<1||card.exp_month>12||
-        !Number.isInteger(card.exp_year)||card.exp_year<2000||card.exp_year>9999)throw error(503);
-      return {brand:card.brand,last4:card.last4,expMonth:card.exp_month,expYear:card.exp_year};
-    });
-    return {cards};
+    return {cards:result.data.map(method=>verifyCard(method,customer))};
   }
-  async function paymentPortal(user){
-    // UAT only until the live saved-card policy is admitted.
-    if(config.mode!=="test")throw error(404);
-    await consumeBudget(pool,user.id);
-    await stripe.account();
-    if((await pool.query("SELECT 1 FROM wefix_account_deletions WHERE user_id=$1",[user.id])).rowCount)throw error(409);
-    const customer=await customerIdentity(user,user.email);
-    const session=await stripe.paymentPortal(customer.id,origin);
-    let url;
-    try{url=new URL(session.url);}catch{throw error(503);}
-    if(session.customer!==customer.id||session.livemode!==false||url.origin!=="https://billing.stripe.com"||
-      url.username||url.password||!url.pathname.startsWith("/p/session/")||url.href.length>4096)throw error(503);
-    return {url:url.href};
+  async function savedCards(user){return listCards(await cardCustomer(user));}
+  async function beginCardSetup(user,attempt){
+    if(typeof attempt!=="string"||!uuid.test(attempt))throw error(400);
+    const customer=await cardCustomer(user,true);
+    const key="wefix-card-"+createHash("sha256").update(JSON.stringify([config.account,config.mode,customer.id,attempt])).digest("hex");
+    const setup=await stripe.createCardSetup(customer.id,key);
+    if(!providerId(setup?.id,"seti")||setup.customer!==customer.id||setup.livemode!==false||
+      setup.usage!=="on_session"||setup.metadata?.wefix_card_setup!=="v1"||setup.status!=="requires_payment_method"||
+      !Array.isArray(setup.payment_method_types)||setup.payment_method_types.length!==1||setup.payment_method_types[0]!=="card"||
+      typeof setup.client_secret!=="string"||setup.client_secret.length>2048||!setup.client_secret.startsWith(setup.id+"_secret_")||
+      ! /^[!-~]+$/.test(setup.client_secret.slice(setup.id.length+8)))throw error(503);
+    return {setupIntentId:setup.id,clientSecret:setup.client_secret,publishableKey:config.publishable};
+  }
+  async function finishCardSetup(user,id){
+    if(!providerId(id,"seti"))throw error(400);
+    const customer=await cardCustomer(user);
+    if(!customer)throw error(404);
+    const setup=await stripe.cardSetup(id);
+    if(setup?.id!==id||setup.customer!==customer.id||setup.livemode!==false||setup.status!=="succeeded"||
+      setup.usage!=="on_session"||setup.metadata?.wefix_card_setup!=="v1"||!providerId(setup.payment_method,"pm"))throw error(409);
+    const method=await stripe.cardMethod(setup.payment_method);
+    verifyCard(method,customer,setup.payment_method);
+    // The setup form explicitly consents to saving for future on-session
+    // WeFix purchases. No off-session charge or subscription is created.
+    if(method.allow_redisplay!=="always"){
+      const updated=await stripe.updateCardMethod(method.id,{allow_redisplay:"always"});
+      verifyCard(updated,customer,method.id);
+      if(updated.allow_redisplay!=="always")throw error(503);
+    }
+    return listCards(customer);
+  }
+  async function changeCard(user,body){
+    const {id,operation,expMonth,expYear}=body;
+    if(!providerId(id,"pm")||!["default","remove","edit"].includes(operation))throw error(400);
+    if(operation==="edit"){
+      const now=new Date();
+      if(!Number.isInteger(expMonth)||expMonth<1||expMonth>12||!Number.isInteger(expYear)||
+        expYear<now.getUTCFullYear()||expYear>now.getUTCFullYear()+30||
+        Date.UTC(expYear,expMonth,1)<=now.getTime())throw error(400);
+    }
+    const customer=await cardCustomer(user);
+    if(!customer)throw error(404);
+    const method=await stripe.cardMethod(id),summary=verifyCard(method,customer,id);
+    if(operation==="remove"){
+      const detached=await stripe.detachCard(id);
+      if(detached?.id!==id||detached.customer!==null||detached.livemode!==false)throw error(503);
+    }else if(operation==="edit"){
+      const updated=verifyCard(await stripe.updateCardMethod(id,{"card[exp_month]":expMonth,"card[exp_year]":expYear}),customer,id);
+      if(updated.expMonth!==expMonth||updated.expYear!==expYear)throw error(503);
+    }else{
+      if(Date.UTC(summary.expYear,summary.expMonth,1)<=Date.now())throw error(409);
+      const updated=await stripe.defaultCard(customer.id,id);
+      if(updated?.id!==customer.id||updated.livemode!==false||updated.invoice_settings?.default_payment_method!==id)throw error(503);
+    }
+    return listCards(await stripe.customer(customer.id).then(fresh=>{
+      if(fresh?.id!==customer.id||fresh.livemode!==false||fresh.metadata?.wefix_customer_ref!==customer.metadata?.wefix_customer_ref)throw error(503);
+      return fresh;
+    }));
   }
   async function creditBalance(user){
     if(config.mode!=="test")return {mode:config.mode,credits:null};
@@ -387,5 +441,5 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     return true;
   }
   const inbox=stripeEventInbox(pool,config,webhook,observe);
-  return {start,owned,status,returnStatus,outstanding,recover,cancel,history,receipt,creditBalance,paymentPortal,savedCards,reconcile,webhook,enqueueWebhook:inbox.enqueue,reconcileWebhookOne:inbox.retryOne,reconcilePendingOne,retryOne,reconcileRiskOne:riskReconciler(pool,stripe,config,observe),newPurchaseId:randomUUID};
+  return {start,owned,status,returnStatus,outstanding,recover,cancel,history,receipt,creditBalance,savedCards,beginCardSetup,finishCardSetup,changeCard,reconcile,webhook,enqueueWebhook:inbox.enqueue,reconcileWebhookOne:inbox.retryOne,reconcilePendingOne,retryOne,reconcileRiskOne:riskReconciler(pool,stripe,config,observe),newPurchaseId:randomUUID};
 }

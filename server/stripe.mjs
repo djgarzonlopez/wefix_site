@@ -71,7 +71,12 @@ export function stripeClient(config,fetchImpl=fetch){
       email:row.email,"metadata[wefix_customer_ref]":row.reference}}),
     customer:id=>request("/customers/"+encodeURIComponent(id)),
     cardMethods:customer=>request("/payment_methods",{params:{customer,type:"card",limit:100}}),
-    paymentPortal:(customer,origin)=>request("/billing_portal/sessions",{method:"POST",params:{customer,return_url:origin+"/app#/account/cards"}}),
+    createCardSetup:(customer,key)=>request("/setup_intents",{method:"POST",key,params:{customer,usage:"on_session","payment_method_types[0]":"card","metadata[wefix_card_setup]":"v1"}}),
+    cardSetup:id=>request("/setup_intents/"+encodeURIComponent(id)),
+    cardMethod:id=>request("/payment_methods/"+encodeURIComponent(id)),
+    updateCardMethod:(id,params)=>request("/payment_methods/"+encodeURIComponent(id),{method:"POST",params}),
+    defaultCard:(customer,id)=>request("/customers/"+encodeURIComponent(customer),{method:"POST",params:{"invoice_settings[default_payment_method]":id}}),
+    detachCard:id=>request("/payment_methods/"+encodeURIComponent(id)+"/detach",{method:"POST"}),
     customersByReference:reference=>{
       if(!matches(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/,reference,36))throw fail();
       return request("/customers/search",{params:{query:'metadata["wefix_customer_ref"]:"'+reference+'"',limit:2}});

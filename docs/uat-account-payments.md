@@ -1,12 +1,9 @@
 # UAT account payments
 
-The Account menu displays recorded test credits from the local synthetic ledger, scoped to the signed-in user, verified subject, Stripe account and mode. A refund or dispute held for review is not counted; these credits cannot pay for photo processing. The existing payment reservation and reconciliation records are retained, but purchase history only displays verified transactions.
+The Account menu displays recorded test credits from the local synthetic ledger, scoped to the signed-in user, verified subject, Stripe account and mode. Refunds/disputes under review are not counted. These credits cannot pay for photo processing. Unpaid checkout attempts remain available for payment recovery but do not appear in purchase history.
 
-Payment methods are managed via the Stripe-hosted customer portal. WeFix displays only masked card summaries; all card additions, updates and removals are handled by Stripe. A portal session is created server-side for the existing verified Customer binding (or a new binding using the same durable reservation algorithm as Checkout). No client-supplied Customer or PaymentMethod ID is accepted.
+Payment methods use the same embedded Stripe SetupIntent pattern as Hōkime and FlogOn. No Customer Portal or portal configuration is required. The account page lists masked cards and supports adding, editing expiry, setting a default, and removing cards. Changing the card number requires adding a replacement card. All PAN/CVC collection occurs in Stripe's embedded Payment Element. A cardholder's bank may require authentication; the server's return handler strips the client secret and the authenticated API verifies the SetupIntent and attached card.
 
-Before testing:
-- In the **test** Stripe account, open Settings → Billing → Customer portal, enable payment method updates and save. Leave subscriptions disabled for WeFix's one-time credit packages. Do not change the live portal.
-- If using restricted API keys, allow Customer Portal session creation and Payment Methods read for the existing test key.
-- Test on UAT with synthetic cards, preferably 4242 4242 4242 4242, any valid future expiration and test CVC. Verify add/update/remove in Stripe and then return to Account → Payment methods. Do not use real card details.
+The application creates test-mode card-only SetupIntents with on-session usage. Explicit save consent permits redisplay for future customer-initiated Checkout purchases. No automatic charge or subscription is created. The existing Checkout Session creation parameters remain unchanged. Live card management stays disabled until admitted separately.
 
-The portal is intentionally test-mode only. The existing Checkout parameters and payment identity/retry rules are unchanged. Reuse of newly saved cards within the embedded Checkout and live payment-method admission must be verified before launch.
+UAT: use existing test publishable/secret keys. If using a restricted key, grant SetupIntents write, Payment Methods read/write and Customers read/write. Test add, edit expiry, set default, remove (including the last card), decline, 3-D Secure, and saved-card reuse at embedded Checkout. Verify no real card details are entered. No new webhook or portal configuration is required.

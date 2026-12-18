@@ -16,3 +16,10 @@
 .wefix-nav-credit[hidden] { display:none; }
 .wefix-saved-cards { list-style:none; padding:0; margin:0; }
 .wefix-saved-cards li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.75rem; border-bottom:1px solid #dfe1ea; padding:.85rem 0; }
+
+.wefix-card-actions { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; }
+.wefix-card-actions label { display:grid; gap:.25rem; }
+.wefix-card-actions input { max-width:9rem; }
+#card-setup-form,#card-edit-form { margin-top:1rem; padding:1rem; border:1px solid #dfe1ea; border-radius:.75rem; }
+#card-payment-element { margin-block:1rem; }
+.wefix-saved-cards li p { margin:.25rem 0; }
