@@ -1,0 +1,47 @@
+// Local-only interactions for the authenticated page before GPU admission.
+export function mountPhotoPreview(doc, win) {
+  const $=id=>doc.getElementById(id);
+  const form=$("job"),file=$("file"),drop=$("drop"),img=$("pick-img"),msg=$("up-msg");
+  let preview=null;
+  function clear(){
+    if(preview)win.URL.revokeObjectURL(preview);
+    preview=null;img.removeAttribute("src");img.hidden=true;$("pick-empty").hidden=false;
+  }
+  function select(photo){
+    if(!photo)return;
+    if(!["image/jpeg","image/png","image/webp"].includes(photo.type)||!photo.size||photo.size>25*1048576){
+      msg.textContent="Choose a JPEG, PNG or WebP photo up to 25 MB.";return;
+    }
+    clear();
+    preview=win.URL.createObjectURL(photo);
+    img.src=preview;img.alt="The chosen photo";img.hidden=false;$("pick-empty").hidden=true;
+    msg.textContent="Photo selected. No file has been uploaded.";
+  }
+  file.addEventListener("change",()=>{select(file.files[0]);file.value="";});
+  for(const name of ["dragenter","dragover"])drop.addEventListener(name,e=>{e.preventDefault();drop.classList.add("over");});
+  for(const name of ["dragleave","drop"])drop.addEventListener(name,e=>{e.preventDefault();drop.classList.remove("over");});
+  drop.addEventListener("drop",e=>select(e.dataTransfer?.files[0]));
+  img.addEventListener("error",()=>{clear();msg.textContent="This photo could not be previewed.";});
+  function options(){
+    const mode=form.elements.mode.value,target=form.elements.target.value;
+    $("o-size").hidden=mode==="restore";$("o-repair").hidden=mode==="upscale";
+    $("o-cz").hidden=!form.elements.colorize.checked;
+    $("o-dims").hidden=target!=="custom";
+    $("o-size-note").textContent=target==="custom"?"Enter a width, a height or both (64 to 8192 pixels). The photo keeps its shape and fits inside them.":target==="4k"?"4K makes the long side 3840 pixels. It never makes a photo smaller.":"The photo is made larger while keeping its shape.";
+    $("go").disabled=true;
+  }
+  form.addEventListener("change",options);
+  form.addEventListener("submit",e=>e.preventDefault());
+  function route(){
+    const account=win.location.hash==="#/account";
+    $("v-fix").hidden=account;$("preview-account").hidden=!account;
+    for(const a of doc.querySelectorAll('nav[aria-label="Account"] a[href^="#/"]')){
+      if(a.getAttribute("href")===(account?"#/account":"#/fix"))a.setAttribute("aria-current","page");
+      else a.removeAttribute("aria-current");
+    }
+  }
+  win.addEventListener("hashchange",route);
+  win.addEventListener("pagehide",e=>{if(!e.persisted)clear();});
+  options();route();
+}
+if(typeof document!=="undefined")mountPhotoPreview(document,window);

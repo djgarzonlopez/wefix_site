@@ -18,16 +18,16 @@ export function contactNote(){return '<aside class="app-panel"><h2>Need more hel
 export function publicHelpPage(title,body,signedIn=false){
   return page(title,helpNav("help",signedIn)+body+(signedIn?contactNote():""),{privatePage:signedIn});
 }
-// Render the native upload UI for an authenticated preview without activating
-// the unadmitted processing bridge, making requests, or accepting local files.
+// The authenticated native UI can select photos locally while the processing
+// bridge is unadmitted. No photo data or jobs leave the browser in this mode.
 export function photoToolPreview(html){
-  return html.replace('href="#/fix" aria-label="WeFix home"','href="/" aria-label="WeFix home"')
+  return html.replace('href="#/fix" aria-label="WeFix home"','href="/app" aria-label="WeFix home"')
     .replace('<a class="credits" id="who" href="#/account" hidden><b id="credits">0</b> credits</a>',
-      '<nav aria-label="Account"><a href="/help">Help Centre</a> · <button type="button" class="btn ghost" data-signout>Sign out</button></nav>')
+      '<nav class="tabs" aria-label="Account"><a href="#/fix">Fix a photo</a><a href="#/account">Account</a><a href="/help">Help Centre</a><button type="button" class="btn ghost" data-signout>Sign out</button></nav><a class="btn" href="/billing/checkout">Buy credits</a>')
     .replace('id="v-fix" hidden','id="v-fix"')
-    .replace('<p class="banner" id="eb-banner" hidden></p>', '<p class="banner" role="status">Photo uploads and processing are not enabled on this deployment yet.</p>')
-    .replace('<div class="grid">','<div class="grid" inert aria-disabled="true">')
-    .replace('id="file" type="file"','id="file" type="file" disabled')
+    .replace('<form class="step" id="job" novalidate>','<form class="step" id="job" method="post" action="/app" novalidate>')
+    .replace('<p class="msg" id="go-msg" role="status" aria-live="polite"></p>','<p class="msg" id="go-msg" role="status" aria-live="polite">Photo processing is not connected yet.</p>')
     .replace('<section class="results" aria-labelledby="h-jobs">','<section class="results" aria-labelledby="h-jobs" hidden>')
-    .replace('<script src="/js/photo-tool.js" defer></script>','<script src="/js/auth.js" defer></script>');
+    .replace('</main>','<section class="view" id="preview-account" hidden aria-labelledby="preview-account-title"><div class="wrap narrow"><h1 id="preview-account-title">Account</h1><div class="panel"><h2>Credits</h2><p><a class="btn" href="/billing/checkout">Buy credits</a> <a href="/billing/history">Purchase history</a></p><p class="small">Processing balance is not available yet.</p></div><p><a href="#/fix">Back to Fix a photo</a></p></div></section></main>')
+    .replace('<script src="/js/photo-tool.js" defer></script>','<script src="/js/auth.js" defer></script><script type="module" src="/js/photo-tool-preview.js"></script>');
 }
