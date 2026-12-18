@@ -42,7 +42,7 @@ def configure(env: Mapping[str, str]) -> Config | None:
         checks = (
             (values["MAI_LOGS_TOKEN"], r"[A-Za-z0-9_-]{32,128}"),
             (values["MAI_LOGS_HOST"], r"wefix-[a-z0-9](?:[a-z0-9-]{0,51}[a-z0-9])?"),
-            (values["MAI_LOGS_ENVIRONMENT"], r"development|staging|production|prelaunch"),
+            (values["MAI_LOGS_ENVIRONMENT"], r"development|staging|uat|production|prelaunch"),
             (values["MAI_GRAFANA_LOGS_USER"], r"[1-9][0-9]{0,19}"),
             (values["MAI_GRAFANA_LOGS_TOKEN"], r"glc_[A-Za-z0-9_+/=-]{32,4092}"),
         )

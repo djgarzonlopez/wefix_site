@@ -167,12 +167,12 @@ jobs:
           MAI_METRICS_TOKEN: ${{ secrets.UAT_MAI_METRICS_TOKEN }}
           MAI_LOGS_TOKEN: ${{ secrets.UAT_MAI_LOGS_TOKEN }}
           MAI_OBSERVABILITY_HOST: wefix-uat
-          MAI_OBSERVABILITY_ENVIRONMENT: staging
+          MAI_OBSERVABILITY_ENVIRONMENT: uat
           MAI_REMOTE_WRITE_URL: ${{ vars.MAI_REMOTE_WRITE_URL }}
           MAI_GRAFANA_METRICS_USER: ${{ vars.MAI_GRAFANA_METRICS_USER }}
           MAI_GRAFANA_METRICS_TOKEN: ${{ secrets.UAT_MAI_GRAFANA_METRICS_TOKEN }}
           MAI_LOGS_HOST: wefix-uat
-          MAI_LOGS_ENVIRONMENT: staging
+          MAI_LOGS_ENVIRONMENT: uat
           MAI_LOKI_URL: ${{ vars.MAI_LOKI_URL }}
           MAI_GRAFANA_LOGS_USER: ${{ vars.MAI_GRAFANA_LOGS_USER }}
           MAI_GRAFANA_LOGS_TOKEN: ${{ secrets.UAT_MAI_GRAFANA_LOGS_TOKEN }}

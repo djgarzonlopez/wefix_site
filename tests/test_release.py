@@ -98,6 +98,7 @@ class ReleaseContract(unittest.TestCase):
             ("POSTGRES_PASSWORD","contains$interpolation"),
             ("GOOGLE_CLIENT_SECRET","secret\nMALICIOUS=1"),
             ("MAI_LOGS_ENVIRONMENT","staging"),
+            ("MAI_LOGS_ENVIRONMENT","uat"),
         ]:
             with self.subTest(k=k):
                 with self.assertRaises(release.Hold) as e:
@@ -171,14 +172,14 @@ class ReleaseContract(unittest.TestCase):
         c = fixture()
         c.update(BETTER_AUTH_URL="https://uat.wefix.pics",
                  BETTER_AUTH_TRUSTED_ORIGINS="https://uat.wefix.pics",
-                 MAI_LOGS_ENVIRONMENT="staging", MAI_OBSERVABILITY_ENVIRONMENT="staging",
+                 MAI_LOGS_ENVIRONMENT="uat", MAI_OBSERVABILITY_ENVIRONMENT="uat",
                  MAI_LOGS_HOST="wefix-uat", MAI_OBSERVABILITY_HOST="wefix-uat",
                  CHATWOOT_API_ACCESS_TOKEN="", MAI_SUPPORT_CREDENTIAL_ADMISSION="")
         r = {"tag": release.UAT_TAG, "sha": "a"*40, "image": release.UAT_REPOSITORY+"@sha256:"+"b"*64}
         release.validate_config(c, scope="uat")
         release.validate_release(r, scope="uat")
         out = release.render_config(c, scope="uat")
-        self.assertIn("MAI_LOGS_ENVIRONMENT=staging\n", out["website.env"])
+        self.assertIn("MAI_LOGS_ENVIRONMENT=uat\n", out["website.env"])
         self.assertIn("CHATWOOT_API_ACCESS_TOKEN=\n", out["website.env"])
         with self.assertRaises(release.Hold):
             release.validate_release(r)

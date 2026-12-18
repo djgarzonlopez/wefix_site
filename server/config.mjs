@@ -12,7 +12,7 @@ export function required(name) {
 }
 export function validateEnvironment() {
   const u = new URL(origin);
-  const uat = process.env.MAI_LOGS_ENVIRONMENT === "staging" && process.env.RELEASE_TAG === "v0.0.0";
+  const uat = process.env.MAI_LOGS_ENVIRONMENT === "uat" && process.env.RELEASE_TAG === "v0.0.0";
   const expected = uat ? "https://uat.wefix.pics" : ORIGIN;
   if (u.origin !== origin || (isProduction && origin !== expected)) throw new Error("Invalid BETTER_AUTH_URL");
   if (isProduction && process.env.BETTER_AUTH_TRUSTED_ORIGINS !== expected) throw new Error("Invalid trusted origin");

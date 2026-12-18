@@ -152,7 +152,7 @@ def validate_config(c, *, scope="production"):
         require(isinstance(c[key], str) and VALUE.fullmatch(c[key]), "Missing or unsafe setting: " + key)
     validate_stripe(c)
     origin = "https://uat.wefix.pics" if is_uat else "https://wefix.pics"
-    environment = "staging" if is_uat else "production"
+    environment = "uat" if is_uat else "production"
     fixed = {
         "BETTER_AUTH_URL": origin,
         "BETTER_AUTH_TRUSTED_ORIGINS": origin,
@@ -428,7 +428,7 @@ def verify_runtime(cid, r, smoke_help=False, *, scope="production"):
     require(len(rows) == 1, "Missing or duplicate correlated readiness log")
     event = rows[0]
     require(event.get("schemaVersion") == 1 and event.get("event") == "health.ready" and
-            event.get("level") == "info" and event.get("environment") == ("staging" if scope == "uat" else "production") and
+            event.get("level") == "info" and event.get("environment") == ("uat" if scope == "uat" else "production") and
             all(event.get(k) == v for k,v in expected.items() if k != "status"),
             "Incorrect local release log identity")
     require(probe(cid, "/", request_id)["status"] == 200, "Landing page smoke failed")

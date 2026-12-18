@@ -19,7 +19,7 @@
         "name": "environment",
         "label": "Hosting environment",
         "type": "custom",
-        "query": "production,staging,prelaunch,development",
+        "query": "production,uat,staging,prelaunch,development",
         "current": {
           "text": "production",
           "value": "production"
@@ -31,6 +31,11 @@
             "text": "production",
             "value": "production",
             "selected": true
+          },
+          {
+            "text": "uat",
+            "value": "uat",
+            "selected": false
           },
           {
             "text": "staging",

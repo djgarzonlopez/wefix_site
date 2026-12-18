@@ -14,15 +14,17 @@ hostname -s
 free -h
 df -h /
 sudo apt update
-sudo apt install -y docker.io docker-compose-v2 python3
-sudo systemctl enable --now docker
+sudo docker version
+# Install Docker only if missing, using one consistent package source.
+# Do not install Ubuntu docker.io/compose-v2 over Docker CE/compose-plugin.
+sudo systemctl is-active docker
 sudo docker compose version
 sudo ss -ltnp
 sudo docker ps -a
 sudo docker volume ls
 ```
 
-Check the hostname is `wefix-uat`, minimum 4 GB RAM and 5 GiB free disk, no existing WeFix installation or untracked volume, port 8082 free, and no public reverse proxy. Then:
+Check the hostname is `wefix-uat`, minimum 4 GB RAM and 5 GiB free disk, no existing WeFix installation or untracked volume, port 8082 free, and no public reverse proxy. If an existing stack is present, identify its owner, Compose files, volume and backup before proceeding; do not remove or adopt it blindly. Then:
 
 ```bash
 sudo adduser --disabled-password --gecos "" wefix-deploy
@@ -106,6 +108,6 @@ Use e.g. `openssl rand -hex 32` independently for the DB, auth and private colle
 
 ## 3. Application/provider boundaries
 
-The initial UAT origin is `https://uat.wefix.pics`, including its Google OAuth redirect `https://uat.wefix.pics/api/auth/callback/google`. Configure a separate client and Stripe test webhook at `https://uat.wefix.pics/api/stripe/webhook`. Stripe is restricted to the currently admitted test account; test receipts are local to UAT. UAT deliberately disables authenticated Chatwoot ticket mutations and GTM so test activity cannot alter production tickets or analytics. Public Help Centre reads remain available. The application still has incumbent external links; do not treat it as a sandbox of those external services. Separate support/provider and public edge acceptance is needed before exposing UAT. Telemetry uses the admitted `staging` label and `wefix-uat` host; collectors are not started by deployment.
+The initial UAT origin is `https://uat.wefix.pics`, including its Google OAuth redirect `https://uat.wefix.pics/api/auth/callback/google`. Configure a separate client and Stripe test webhook at `https://uat.wefix.pics/api/stripe/webhook`. Stripe is restricted to the currently admitted test account; test receipts are local to UAT. UAT deliberately disables authenticated Chatwoot ticket mutations and GTM so test activity cannot alter production tickets or analytics. Public Help Centre reads remain available. The application still has incumbent external links; do not treat it as a sandbox of those external services. Separate support/provider and public edge acceptance is needed before exposing UAT. Telemetry uses the admitted `uat` label and `wefix-uat` host; collectors are not started by deployment.
 
 Keep port 8082 loopback-only. Prepare DNS/TLS and team-only ingress as a separate review (the deployment workflow changes none of them). For private readiness after deployment, from the server use `curl -fsS http://127.0.0.1:8082/health/ready`. Confirm the SHA against the successful main CI run. A deployment failure or a preserved pending witness follows the existing recovery procedure; never remove a witness or database volume blindly.
