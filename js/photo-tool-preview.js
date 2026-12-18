@@ -33,12 +33,18 @@ export function mountPhotoPreview(doc, win) {
   form.addEventListener("change",options);
   form.addEventListener("submit",e=>e.preventDefault());
   function route(){
-    const account=win.location.hash==="#/account";
+    const match=/^#\/account(?:\/(settings|cards))?$/.exec(win.location.hash);
+    const account=!!match,section=match?.[1]||"overview";
     $("v-fix").hidden=account;$("preview-account").hidden=!account;
-    for(const a of doc.querySelectorAll('nav[aria-label="Account"] a[href^="#/"]')){
-      if(a.getAttribute("href")===(account?"#/account":"#/fix"))a.setAttribute("aria-current","page");
+    for(const a of doc.querySelectorAll("[data-app-nav]")){
+      if(a.getAttribute("data-app-nav")===(account?"account":"fix"))a.setAttribute("aria-current","page");
       else a.removeAttribute("aria-current");
     }
+    for(const a of doc.querySelectorAll("[data-account-nav]")){
+      if(a.getAttribute("data-account-nav")===section)a.setAttribute("aria-current","page");
+      else a.removeAttribute("aria-current");
+    }
+    for(const view of doc.querySelectorAll("[data-account-view]"))view.hidden=view.getAttribute("data-account-view")!==section;
   }
   win.addEventListener("hashchange",route);
   win.addEventListener("pagehide",e=>{if(!e.persisted)clear();});

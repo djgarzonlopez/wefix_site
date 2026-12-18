@@ -114,6 +114,9 @@ test("PostgreSQL purchase lifecycle, concurrent checkout and exactly-once sandbo
     await Promise.all(Array.from({length:5},()=>svc.retryOne()));
     assert.equal(allocations,2);
     assert.equal((await svc.status(q.id,user)).state,"fulfilled");
+    assert.deepEqual(await svc.creditBalance(user),{mode:"test",credits:10});
+    assert.deepEqual(await svc.creditBalance(other),{mode:"test",credits:0});
+    assert.deepEqual(await svc.creditBalance({...user,subject:"different-subject"}),{mode:"test",credits:0});
     assert.equal(await count("wefix_sandbox_credit_receipts"),1);
     assert.equal((await pool.query("SELECT credits FROM wefix_sandbox_credit_receipts")).rows[0].credits,10);
     await svc.webhook(event);
@@ -137,6 +140,8 @@ test("PostgreSQL purchase lifecycle, concurrent checkout and exactly-once sandbo
     const scanned=await Promise.all(Array.from({length:5},()=>svc.reconcileRiskOne()));
     assert.equal(scanned.filter(Boolean).length,1);
     assert.equal((await svc.status(q.id,user)).state,"review");
+    assert.deepEqual(await svc.creditBalance(user),{mode:"test",credits:0});
+    assert.equal((await svc.history(user)).items.find(p=>p.id===q.id).state,"review");
     const observations=(await pool.query("SELECT source,dispute_seen,dispute_id FROM wefix_payment_risk_observations WHERE purchase_id=$1",[q.id])).rows;
     assert.deepEqual(observations,[{source:"scheduled",dispute_seen:true,dispute_id:"du_fixture"}]);
     assert.equal(await count("wefix_sandbox_credit_receipts"),1);
@@ -228,11 +233,13 @@ test("PostgreSQL purchase lifecycle, concurrent checkout and exactly-once sandbo
     // or repeat rows; a cursor cannot cross subject/account/mode boundaries.
     const historyUser={id:"history-customer",subject:"history-subject"};
     const timestamp="2026-01-02T03:04:05.123456Z";
-    const insertHistory=(userId,subject,account,mode,count)=>pool.query(`
-      INSERT INTO wefix_purchases(id,user_id,subject,email,package_id,price_id,credits,amount,currency,stripe_account,stripe_mode,state,created_at)
-      SELECT gen_random_uuid(),$1,$2,'fixture@example.invalid','small','price_CiFixture',10,100,'eur',$3,$4,'expired',$5::timestamptz
-      FROM generate_series(1,$6::int) RETURNING id`,[userId,subject,account,mode,timestamp,count]);
+    const insertHistory=(userId,subject,account,mode,count,state="fulfilled")=>pool.query(`
+      INSERT INTO wefix_purchases(id,user_id,subject,email,package_id,price_id,credits,amount,currency,stripe_account,stripe_mode,state,created_at,payment_intent)
+      SELECT gen_random_uuid(),$1,$2,'fixture@example.invalid','small','price_CiFixture',10,100,'eur',$3,$4,$7,$5::timestamptz,
+        CASE WHEN $7='expired' THEN NULL ELSE 'pi_'||replace(gen_random_uuid()::text,'-','') END
+      FROM generate_series(1,$6::int) RETURNING id`,[userId,subject,account,mode,timestamp,count,state]);
     const inserted=await insertHistory(historyUser.id,historyUser.subject,config.account,"test",107);
+    const unpaid=await insertHistory(historyUser.id,historyUser.subject,config.account,"test",5,"expired");
     const foreignSubject=await insertHistory(historyUser.id,"different-subject",config.account,"test",1);
     const foreignAccount=await insertHistory(historyUser.id,historyUser.subject,"acct_other","test",1);
     const foreignMode=await insertHistory(historyUser.id,historyUser.subject,config.account,"live",1);
@@ -244,7 +251,7 @@ test("PostgreSQL purchase lifecycle, concurrent checkout and exactly-once sandbo
     assert.equal(lastPage.items.length,7);assert.equal(lastPage.nextCursor,null);
     const all=[...firstPage.items,...secondPage.items,...lastPage.items].map(p=>p.id);
     assert.deepEqual(all,inserted.rows.map(p=>p.id).sort().reverse());
-    for(const result of [foreignSubject,foreignAccount,foreignMode]){
+    for(const result of [foreignSubject,foreignAccount,foreignMode,unpaid]){
       await assert.rejects(svc.history(historyUser,result.rows[0].id),{status:404});
     }
     await assert.rejects(svc.history(historyUser,q.id),{status:404});

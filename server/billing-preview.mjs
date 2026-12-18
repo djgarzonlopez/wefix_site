@@ -6,6 +6,7 @@ import {fileURLToPath} from "node:url";
 import {readFile} from "node:fs/promises";
 import {paymentConfig,stripeClient,verifyEvent} from "./stripe.mjs";
 import {purchases} from "./purchases.mjs";
+import {accountHeader,accountSubnav} from "./ui.mjs";
 import {sandboxCredits} from "./sandbox-credit-ledger.mjs";
 import {allocateCredits} from "./credit-allocation.mjs";
 import {engine,engineConfigured} from "./engine.mjs";
@@ -30,16 +31,19 @@ export function websiteBilling(pool,origin,env=process.env,fetchImpl=fetch){
 }
 export function registerBillingPreview(app,{user,sameOrigin,noStore,config,service,metrics=new BillingMetrics()}){
   if(!["test","live"].includes(config.mode))throw fail(503);
+  const accountPage=(html,active)=>html.replace(/<header class="top">[\s\S]*?<\/header>/,accountHeader("account"))
+    .replace("</head>",'<link rel="stylesheet" href="/css/account-nav.css"><script src="/js/auth.js" defer></script><script type="module" src="/js/account-ui.js"></script></head>')
+    .replace(/(<main[^>]*>)/,'$1'+accountSubnav(active));
   const checkoutPage=async(_req,res)=>{
     noStore(res);
     // Scoped to the payment document; never relax the marketing/help CSP.
     res.set("Content-Security-Policy","default-src 'self'; script-src 'self' https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://js.stripe.com https://stripe.com; font-src 'self'; connect-src 'self' https://api.stripe.com https://r.stripe.com https://m.stripe.network; frame-src https://js.stripe.com https://hooks.stripe.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'");
     const html=await readFile(fileURLToPath(new URL("./checkout.html",import.meta.url)),"utf8");
-    res.type("html").send(config.mode==="test"?html.replace('id="test-mode-notice" hidden','id="test-mode-notice"'):html);
+    res.type("html").send(accountPage(config.mode==="test"?html.replace('id="test-mode-notice" hidden','id="test-mode-notice"'):html,"buy"));
   };
   app.get("/billing/checkout",user,checkoutPage);
   app.get("/billing/return",user,checkoutPage);
-  app.get("/billing/history",user,(_req,res)=>{noStore(res);res.sendFile(fileURLToPath(new URL("./purchase-history.html",import.meta.url)));});
+  app.get("/billing/history",user,async(_req,res)=>{noStore(res);res.type("html").send(accountPage(await readFile(fileURLToPath(new URL("./purchase-history.html",import.meta.url)),"utf8"),"history"));});
   const json=express.json({limit:"4kb",strict:true});
   const route=(fn,operation)=>async(req,res)=>{
     noStore(res);
@@ -47,6 +51,29 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   };
   const exact=(value,keys)=>value&&typeof value==="object"&&!Array.isArray(value)&&Object.keys(value).sort().join(",")===[...keys].sort().join(",");
   const requireJson=req=>{if(!req.is("application/json"))throw fail(400);};
+  app.get("/api/billing/balance",user,route(req=>service.creditBalance(req.user)));
+  app.get("/api/billing/payment-methods",user,route(req=>service.savedCards(req.user)));
+  app.post("/api/billing/payment-methods/setup",sameOrigin,user,json,route(async req=>{
+    requireJson(req);if(!exact(req.body,["attempt"]))throw fail(400);
+    return service.beginCardSetup(req.user,req.body.attempt);
+  }));
+  app.post("/api/billing/payment-methods/confirm",sameOrigin,user,json,route(async req=>{
+    requireJson(req);if(!exact(req.body,["setupIntentId"]))throw fail(400);
+    return service.finishCardSetup(req.user,req.body.setupIntentId);
+  }));
+  app.post("/api/billing/payment-methods/change",sameOrigin,user,json,route(async req=>{
+    requireJson(req);
+    if(!exact(req.body,req.body?.operation==="edit"?["id","operation","expMonth","expYear"]:["id","operation"]))throw fail(400);
+    return service.changeCard(req.user,req.body);
+  }));
+  // Stripe can append a client secret to its bank-authentication return URL.
+  // Never render it or forward it in the redirect; verify the intent via POST.
+  app.get("/billing/cards/return",(req,res)=>{
+    noStore(res);
+    const id=req.query.setup_intent;
+    const valid=typeof id==="string"&&id.length<=255&&/^seti_[A-Za-z0-9]+$/.exec(id)?.[0]===id;
+    res.redirect(303,"/app?"+(valid?"card_setup="+encodeURIComponent(id):"card_setup_error=1")+"#/account/cards");
+  });
   app.get("/api/billing/packages",user,route(async req=>({mode:config.mode,account:config.account,ownerScope:createHash("sha256").update(JSON.stringify([req.user.id,req.user.subject,config.account,config.mode])).digest("hex"),packages:config.packages.map(p=>({id:p.id,credits:p.credits,amount:p.amount,currency:p.currency}))})));
   app.get("/api/billing/purchases",user,route(async req=>{
     const params=new URL(req.originalUrl,"https://wefix.invalid").searchParams;

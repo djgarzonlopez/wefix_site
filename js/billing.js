@@ -55,6 +55,7 @@ const poller=statusPoller({
     return true;
   },
   onExhausted:()=>{
+    $("check-status").hidden=lastState==="paid";
     say(lastState==="paid"?(mode==="test"?"Test payment verified. Test credits are still being recorded automatically. You can check your purchase history later.":"Payment verified. Credits are still being added automatically. You can leave this page and check your purchase history later."):"Payment is not yet verified. You can check the existing purchase again or return to your purchase history.");
   }
 });
@@ -80,7 +81,7 @@ function renderStatus(p,fromPoll=false){
   if(!attempt||!validPurchase(p)||p.id!==attempt.purchaseId||p.packageId!==attempt.packageId)throw Error("Unexpected purchase status");
   ready=true;returnUnverified=false;lastState=p.state;
   closeElement();$("packages").hidden=true;$("retry").hidden=true;$("cancel-checkout").hidden=true;$("buy-more").hidden=true;
-  $("check-status").hidden=!["pending","paid"].includes(p.state);
+  $("check-status").hidden=true;
   if(p.state==="fulfilled"){clearAttempt();$("buy-more").hidden=false;say(mode==="test"?"Test payment verified. Test credits recorded; no spendable credits added.":"Payment verified. Your credits are available.");}
   else if(p.state==="paid"){confirmed=true;say(mode==="test"?"Test payment verified. Your test credits are being added; these will not be spendable.":"Payment verified. Your credits are being added.");if(!fromPoll)poller.start(p.id);}
   else if(p.state==="review"){poller.stop();confirmed=true;say("Your payment requires review. Do not pay again.");}
@@ -89,9 +90,9 @@ function renderStatus(p,fromPoll=false){
     poller.stop();$("cancel-checkout").hidden=p.cancellable!==true;
     if(p.resumable&&catalogue.some(pkg=>pkg.id===attempt.packageId)){
       confirmed=false;remember({...attempt,confirming:false});$("retry").hidden=false;
-      say("Your payment has not completed. Resume the same checkout to try again, or cancel it if available.");
-    }else if(p.cancellable)say("This checkout can no longer be resumed. Cancel it to choose another package.");
-    else {confirmed=true;say("Payment is not yet verified. Check status before trying again.");if(!fromPoll)poller.start(p.id);}
+      say("Continue your existing payment or choose a different package.");
+    }else if(p.cancellable)say("This checkout is closed to further payment. Choose a different package.");
+    else {confirmed=true;say("Checking your payment…");if(!fromPoll)poller.start(p.id);}
   }
 }
 async function check(){
@@ -167,7 +168,7 @@ async function start(pkg){
       confirmed=true;if(attempt)remember({...attempt,confirming:true});
     }
   }finally{busy=false;}
-  if(verify)await check();
+  if(verify||confirmed)await check();
 }
 $("retry").onclick=()=>{const pkg=catalogue.find(p=>p.id===attempt?.packageId);if(pkg)start(pkg);else say("This package is no longer available. Cancel the checkout if available.");};
 $("check-status").onclick=check;
@@ -186,7 +187,7 @@ $("pay").onclick=async()=>{
     confirmed=true;closeElement();
     say("Payment confirmation did not complete. Check payment status before retrying.");
   }finally{busy=false;}
-  $("check-status").hidden=false;await check();
+  await check();
 };
 (async()=>{
   $("packages").hidden=true;say("Checking for an existing purchase…");
