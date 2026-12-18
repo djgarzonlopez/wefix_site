@@ -14,7 +14,7 @@ import {guides,guideArticles,relatedArticles,articleLinks,suggestedGuides,ticket
 import {SupportClient,topics,admitted} from "./support.mjs";
 import {validSupportReference,ticketPath,ticketSignInPath,ticketMessage} from "./support-reference.mjs";
 import {Unavailable,NotFound,validId,slugOK} from "./provider.mjs";
-import {esc,page,helpNav,signIn,contactNote,publicHelpPage,photoToolPreview} from "./ui.mjs";
+import {esc,page,helpNav,signIn,contactNote,publicHelpPage,photoToolPreview,supportForm as renderSupportForm,newTicketForm} from "./ui.mjs";
 import {Telemetry,authorized,logsConfigured} from "./telemetry.mjs";
 import {websiteBilling,registerBillingPreview} from "./billing-preview.mjs";
 import {billingWorker} from "./billing-worker.mjs";
@@ -129,7 +129,7 @@ async function sendHelp(req,res,title,body){
   try{signedIn=Boolean(await identity(req));}catch{/* Fail closed for support links. */}
   res.send(publicHelpPage(title,body,signedIn));
 }
-const supportForm=(action,u,body)=>'<form method="post" class="stack" action="'+action+'">'+hidden(u)+body+'</form>';
+const supportForm=(action,u,body)=>renderSupportForm(action,hidden(u),body);
 const articleCard=a=>'<article class="app-panel"><h3><a href="/help/articles/'+esc(a.slug)+'">'+esc(a.title)+'</a></h3><p>'+esc(a.description)+'</p></article>';
 function searchableCard(a,record,hidden){
   const attrs=Object.entries({slug:record.slug,title:record.title,category:record.category,
@@ -182,15 +182,12 @@ app.get("/help/conversations",user,async(req,res)=>{
 });
 app.get("/help/conversations/new",user,(req,res)=>{
   if(!admitted())throw new Unavailable();
-  const reference=validSupportReference(req.query.reference)?req.query.reference:"";
-  res.send(ticketPage("New ticket",'<h1>Contact support</h1><p>Do not include passwords, payment details or sensitive photos.</p>'+supportForm("/help/conversations/new",req.user,'<label for="subject">Subject</label><input id="subject" name="subject" required maxlength="120"><label for="topic">Topic</label><select id="topic" name="topic" required><option value="" selected disabled>Choose a topic</option>'+Object.entries(topics).map(([v,l])=>'<option value="'+v+'">'+esc(l)+'</option>').join("")+'</select>'+ticketSuggestions(cachedHelp(),topics)+'<label for="reference">Support reference (optional)</label><input id="reference" name="reference" maxlength="36" value="' + esc(reference) + '" aria-describedby="reference-hint"><p id="reference-hint">If WeFix showed you a support reference, include it so our team can investigate.</p><label for="message">Message</label><textarea id="message" name="message" rows="7" required maxlength="4000"></textarea><button class="btn">Send ticket</button>')));
+  res.send(ticketPage("New ticket",'<h1>Contact support</h1><p>Do not include passwords, payment details or sensitive photos.</p>'+newTicketForm(req.query.reference,hidden(req.user),topics,ticketSuggestions(cachedHelp(),topics))));
 });
 app.post("/help/conversations/new",user,verifyForm,async(req,res)=>{
   const subject=field(req.body.subject,3,120),message=field(req.body.message,3,4000),topic=req.body.topic;
-  const reference=req.body.reference;
-  if(reference!==undefined&&reference!==""&&!validSupportReference(reference))return res.status(400).send(ticketPage("Check your support reference",'<p>Enter the 36-character reference shown by WeFix, or leave it blank.</p><a href="/help/conversations/new">Try again</a>'));
   if(!subject||!message||!Object.hasOwn(topics,topic))return res.status(400).send(ticketPage("Check your message",'<p>Please complete all fields.</p><a href="/help/conversations/new">Try again</a>'));
-  const id=await mutate(req,"create",()=>new SupportClient().create(req.user,subject,topic,ticketMessage(message,reference)));
+  const id=await mutate(req,"create",()=>new SupportClient().create(req.user,subject,topic,ticketMessage(message,req.query.reference)));
   res.redirect(303,"/help/conversations/"+id);
 });
 function ticketId(req){const raw=req.params.id;if(!/^\d{1,10}$/.test(raw)||!validId(Number(raw)))throw new NotFound();return Number(raw);}

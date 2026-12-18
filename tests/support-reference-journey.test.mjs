@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import vm from "node:vm";
 import {validSupportReference,ticketPath,ticketSignInPath,ticketMessage} from "../server/support-reference.mjs";
-import {signIn} from "../server/ui.mjs";
+import {signIn,newTicketForm} from "../server/ui.mjs";
 const reference="550e8400-e29b-41d4-a716-446655440000";
 test("only canonical UUIDv4 references survive continuation",()=>{
   assert.equal(ticketPath(reference),"/help/conversations/new?reference="+reference);
@@ -15,6 +15,16 @@ test("only canonical UUIDv4 references survive continuation",()=>{
     assert.equal(ticketMessage("Help",bad),"Help");
   }
   assert.equal(ticketMessage("Help",reference),"Help\n\nCustomer-provided support reference: "+reference);
+});
+test("new ticket has only customer-facing subject, topic and message fields",()=>{
+  const hidden='<input type="hidden" name="csrf" value="fixture"><input type="hidden" name="nonce" value="fixture">';
+  for(const [input,action] of [[undefined,ticketPath()],[reference,ticketPath(reference)],["not-a-reference",ticketPath()],[ [reference,reference],ticketPath()]]){
+    const html=newTicketForm(input,hidden,{other:"Other"},"");
+    assert.ok(html.includes('action="'+action+'"'));
+    assert.ok(html.includes(hidden));
+    assert.deepEqual([...html.matchAll(/<label for="([^"]+)"/g)].map(m=>m[1]),["subject","topic","message"]);
+    assert.doesNotMatch(html,/name="reference"|id="reference"|Support reference/);
+  }
 });
 test("sign-in renders only a validated reference",()=>{
   assert.match(signIn(false,false,true,reference),new RegExp('data-support-reference="'+reference+'"'));

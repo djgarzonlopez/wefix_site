@@ -1,4 +1,4 @@
-import {validSupportReference} from "./support-reference.mjs";
+import {validSupportReference,ticketPath} from "./support-reference.mjs";
 export const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 // Match the existing marketing website chrome; regression tests compare links
 // and branding with index.html. Relative landing anchors become root anchors.
@@ -25,6 +25,10 @@ export function page(title,body,{privatePage=false,signedIn=false}={}) {
 }
 export function helpNav(active="help",signedIn=false) {
   return '<nav class="help-nav" aria-label="Help Centre"><a href="/help"'+(active==="help"?' aria-current="page"':'')+'>Help Centre</a><a href="/help/conversations"'+(active==="tickets"?' aria-current="page"':'')+'>My Tickets</a>'+'</nav>';
+}
+export const supportForm=(action,securityFields,body)=>'<form method="post" class="stack" action="'+esc(action)+'">'+securityFields+body+'</form>';
+export function newTicketForm(reference,securityFields,topics,suggestions){
+  return supportForm(ticketPath(reference),securityFields,'<label for="subject">Subject</label><input id="subject" name="subject" required maxlength="120"><label for="topic">Topic</label><select id="topic" name="topic" required><option value="" selected disabled>Choose a topic</option>'+Object.entries(topics).map(([v,l])=>'<option value="'+v+'">'+esc(l)+'</option>').join("")+'</select>'+suggestions+'<label for="message">Message</label><textarea id="message" name="message" rows="7" required maxlength="4000"></textarea><button class="btn">Send ticket</button>');
 }
 export function signIn(error=false,billing=false,newTicket=false,reference="",upload=false) {
   return page(upload?"Sign in to upload a photo":billing?"Sign in to buy credits":newTicket?"Sign in to contact support":"Sign in to My Tickets",(upload?"":helpNav("tickets"))+'<section class="app-panel narrow"><p class="eyebrow">'+(upload?"WeFix":"WeFix Help Centre")+'</p><h1>Sign in</h1><p>'+(upload?"Continue securely with your Google account to upload a photo.":billing?"Continue securely with your Google account to buy credits.":newTicket?"Continue securely with your Google account to send your support ticket.":"Continue securely with your Google account to view and manage your support tickets.")+'</p>'+(error?'<p role="alert">Sign-in did not complete. Please try again.</p>':'')+'<button type="button" class="btn" data-google-signin '+(upload?'data-app-signin':billing?'data-billing-signin':newTicket?'data-new-ticket-signin'+(validSupportReference(reference)?' data-support-reference="'+esc(reference)+'"':''):'')+'>Continue with Google</button><p role="status" id="auth-status"></p><p>By continuing, you agree to the <a href="/terms.html">terms</a> and <a href="/privacy.html">privacy policy</a>.</p><p>Having trouble signing in? Email <a href="mailto:support@wefix.pics">support@wefix.pics</a>.</p></section>',{privatePage:true});
