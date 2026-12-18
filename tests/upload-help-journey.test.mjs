@@ -19,6 +19,8 @@ test("native preview allows local selection only and links to billing",()=>{
   assert.doesNotMatch(html,/class="grid" inert|private testing/);
   assert.match(html,/id="go" type="submit" disabled/);
   assert.match(html,/Photo processing is not connected yet/);
+  assert.match(html,/class="wrap top-row app-header-row"/);
+  assert.match(html,/<\/nav><div class="app-header-actions"><a class="btn" href="\/billing\/checkout">Buy credits<\/a><button[^>]+data-signout>Sign out<\/button><\/div>/);
   assert.match(html,/href="\/billing\/checkout"/);
   assert.match(html,/href="\/billing\/history"/);
   assert.match(html,/src="\/js\/photo-tool-preview.js"/);

@@ -172,3 +172,22 @@ h1[tabindex="-1"]:focus { outline: none; }
 .providers .btn { margin-top: 0; width: 100%; }
 .or { display: flex; align-items: center; gap: .75rem; margin: 1.25rem 0 .25rem; color: var(--ink-2); font-size: .875rem; }
 .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+
+/* Authenticated upload navigation: links and actions share one baseline. */
+.app-header-row { gap: .75rem 1.25rem; padding-block: .65rem; }
+.app-header-row .brand { display: flex; align-items: center; flex-shrink: 0; }
+.app-header-row .app-tabs { align-items: center; flex-wrap: wrap; margin: 0 auto 0 0; }
+.app-header-row .app-tabs a { white-space: nowrap; padding: .55rem .8rem; }
+.app-header-row .app-tabs a[aria-current=page] { box-shadow: none; background: var(--surface); color: var(--accent); }
+.app-header-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.app-header-actions .btn { margin: 0; min-height: 2.5rem; padding: .45rem .85rem; white-space: nowrap; }
+@media (max-width: 46rem) {
+  .app-header-row { gap: .5rem; }
+  .app-header-row .app-tabs { order: 3; width: 100%; margin: 0; justify-content: space-between; }
+  .app-header-row .app-tabs a { flex: 1; text-align: center; padding: .5rem .3rem; font-size: .95rem; }
+  .app-header-actions .btn { font-size: .9rem; }
+}
+@media (max-width: 25rem) {
+  .app-header-actions { flex: 1 1 100%; justify-content: space-between; }
+  .app-header-actions .btn { flex: 1; }
+}

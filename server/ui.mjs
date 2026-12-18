@@ -21,9 +21,10 @@ export function publicHelpPage(title,body,signedIn=false){
 // The authenticated native UI can select photos locally while the processing
 // bridge is unadmitted. No photo data or jobs leave the browser in this mode.
 export function photoToolPreview(html){
-  return html.replace('href="#/fix" aria-label="WeFix home"','href="/app" aria-label="WeFix home"')
+  return html.replace('class="wrap top-row"','class="wrap top-row app-header-row"')
+    .replace('href="#/fix" aria-label="WeFix home"','href="/app" aria-label="WeFix home"')
     .replace('<a class="credits" id="who" href="#/account" hidden><b id="credits">0</b> credits</a>',
-      '<nav class="tabs" aria-label="Account"><a href="#/fix">Fix a photo</a><a href="#/account">Account</a><a href="/help">Help Centre</a><button type="button" class="btn ghost" data-signout>Sign out</button></nav><a class="btn" href="/billing/checkout">Buy credits</a>')
+      '<nav class="tabs app-tabs" aria-label="Account"><a href="#/fix">Fix a photo</a><a href="#/account">Account</a><a href="/help">Help Centre</a></nav><div class="app-header-actions"><a class="btn" href="/billing/checkout">Buy credits</a><button type="button" class="btn ghost" data-signout>Sign out</button></div>')
     .replace('id="v-fix" hidden','id="v-fix"')
     .replace('<form class="step" id="job" novalidate>','<form class="step" id="job" method="post" action="/app" novalidate>')
     .replace('<p class="msg" id="go-msg" role="status" aria-live="polite"></p>','<p class="msg" id="go-msg" role="status" aria-live="polite">Photo processing is not connected yet.</p>')

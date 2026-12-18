@@ -30,7 +30,13 @@ export function appearance(read){
 }
 export async function initialise(factory,quote,style){
   const mode=/^pk_(test|live)_[A-Za-z0-9]+$/.exec(quote.publishableKey)?.[1];
-  if(!mode||!new RegExp("^cs_"+mode+"_[A-Za-z0-9]+_secret_[A-Za-z0-9]+$").test(quote.clientSecret))throw Error("Invalid checkout");
+  // Stripe supplies an opaque session secret; valid values can contain escaped
+  // characters. Bind it to the exact quoted session and preserve it verbatim.
+  if(!mode||typeof quote.sessionId!=="string"||quote.sessionId.length>255||
+    !new RegExp("^cs_"+mode+"_[A-Za-z0-9]+$").test(quote.sessionId)||
+    typeof quote.clientSecret!=="string"||quote.clientSecret.length>2048)throw Error("Invalid checkout");
+  const prefix=quote.sessionId+"_secret_";
+  if(!quote.clientSecret.startsWith(prefix)||! /^[!-~]+$/.test(quote.clientSecret.slice(prefix.length)))throw Error("Invalid checkout");
   const checkout=factory(quote.publishableKey).initCheckoutElementsSdk({clientSecret:quote.clientSecret,elementsOptions:{appearance:style}});
   const result=await checkout.loadActions();
   if(result.type!=="success")throw Error("Payment form unavailable");
