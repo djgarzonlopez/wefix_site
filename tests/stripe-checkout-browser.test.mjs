@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {verifiedTotal,initialise,confirmPayment,appearance,STRIPE_JS_URL} from "../js/stripe-checkout.js";
-const quote={amount:500,currency:"eur",credits:100,publishableKey:"pk_test_example",clientSecret:"cs_test_example_secret_example"};
+const quote={amount:500,currency:"eur",credits:100,publishableKey:"pk_test_example",sessionId:"cs_test_example",clientSecret:"cs_test_example_secret_example"};
 const session={currency:"EUR",total:{total:{amount:"€5.00",minorUnitsAmount:500}}};
 test("read provider total and reject amount or currency mismatch",()=>{
   assert.equal(verifiedTotal({getSession:()=>session},quote),"€5.00");
@@ -21,6 +21,11 @@ test("initialise named Checkout SDK with wallet policy and confirm without ident
   assert.deepEqual(confirmed,{redirect:"if_required"});
   await assert.rejects(confirmPayment(actions,{...quote,amount:1}));
   await assert.rejects(initialise(factory,{...quote,publishableKey:"pk_live_example"},style));
+  const encoded={...quote,clientSecret:quote.sessionId+"_secret_fixture%3D"};
+  await initialise(factory,encoded,style);
+  assert.equal(options.clientSecret,encoded.clientSecret);
+  for(const clientSecret of ["cs_test_other_secret_fixture","cs_test_example_secret_","cs_test_example_secret_fixture\n","cs_test_example_secret_"+"a".repeat(2048)])
+    await assert.rejects(initialise(factory,{...quote,clientSecret},style));
 });
 test("checkout routes are mounted and browser SDK matches server release",()=>{
   const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
