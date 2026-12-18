@@ -4,6 +4,7 @@ import unittest
 import json
 import subprocess
 import sys
+import tempfile
 from unittest.mock import patch
 from types import SimpleNamespace
 
@@ -57,6 +58,38 @@ class ReleaseContract(unittest.TestCase):
         self.assertNotIn(c["STRIPE_WEBHOOK_SECRET"],out["logs.env"])
         self.assertNotIn("MAI_WEFIX_CONTROL_URL",out["website.env"])
         self.assertNotIn("MAI_WEFIX_SERVICE_SECRET",out["website.env"])
+
+    def test_private_candidate_raw_env_matches_compose_values(self):
+        c = fixture()
+        r = {"tag":"v1.0.0", "sha":"a"*40, "image":release.REPOSITORY+"@sha256:"+"b"*64}
+        compose_values = dict(line.split("=", 1) for line in release.render_config(c)["website.env"].splitlines())
+        with tempfile.TemporaryDirectory() as root:
+            with patch.object(release, "CONFIG", pathlib.Path(root)):
+                def run(*args, **kwargs):
+                    env_path = pathlib.Path(args[args.index("--env-file")+1])
+                    self.assertEqual(env_path.stat().st_mode & 0o777, 0o600)
+                    raw = dict(line.split("=",1) for line in env_path.read_text().splitlines())
+                    self.assertEqual(json.loads(raw["WEFIX_CREDIT_PACKAGES"]), json.loads(c["WEFIX_CREDIT_PACKAGES"]))
+                    self.assertTrue(compose_values["WEFIX_CREDIT_PACKAGES"].startswith("'"))
+                    self.assertEqual(raw, {**compose_values, "WEFIX_CREDIT_PACKAGES":compose_values["WEFIX_CREDIT_PACKAGES"][1:-1]})
+                    self.assertNotIn("--publish", args)
+                    self.assertNotIn("-p", args)
+                    self.assertNotIn(c["STRIPE_SECRET_KEY"], args)
+                    return SimpleNamespace(stdout=b"a"*64+b"\n")
+                with patch.object(release, "docker", side_effect=run):
+                    self.assertEqual(release.start_candidate(r, c), "a"*64)
+                    self.assertEqual(list(pathlib.Path(root).iterdir()), [])
+
+    def test_candidate_diagnostics_private_and_bounded(self):
+        with tempfile.TemporaryDirectory() as root:
+            with patch.object(release, "PENDING", pathlib.Path(root)), \
+                 patch.object(release, "docker", side_effect=[SimpleNamespace(stdout=b"exited 1 false", stderr=b""),
+                    SimpleNamespace(stdout=b"a"*70000, stderr=b"sensitive diagnostic")]):
+                release.retain_candidate_diagnostics("a"*64)
+            logs=pathlib.Path(root)/"candidate-logs.txt"
+            self.assertEqual(logs.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(logs.stat().st_size, 65536)
+            self.assertTrue(logs.read_bytes().endswith(b"sensitive diagnostic"))
 
     def test_optional_gtm_runtime_configuration(self):
         for value in ("", "GTM-KP4VPD6Z"):

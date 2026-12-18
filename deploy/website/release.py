@@ -224,12 +224,14 @@ def validate_payload(payload, *, scope="production"):
             matches(r"[A-Za-z0-9_.-]{20,8192}", registry["token"]), "Invalid temporary registry identity")
 
 
-def render_config(c, *, scope="production"):
+def render_config(c, *, scope="production", compose_dotenv=True):
     validate_config(c, scope=scope)
     def env(keys):
-        # Canonical compact JSON contains only validated literals. Single
-        # quotes prevent Docker Compose dotenv interpolation.
-        return "".join(f"{key}={c.get(key, '')}\n" if key != "WEFIX_CREDIT_PACKAGES" else key+"='"+json.dumps(json.loads(c[key]),separators=(",",":"))+"'\n" for key in keys)
+        # Compose strips single-quoted dotenv values; docker run --env-file
+        # does not. Render each parser's syntax explicitly. All catalogue
+        # fields are validated safe literals before compact JSON encoding.
+        quote = "'" if compose_dotenv else ""
+        return "".join(f"{key}={c.get(key, '')}\n" if key != "WEFIX_CREDIT_PACKAGES" else key+"="+quote+json.dumps(json.loads(c[key]),separators=(",",":"))+quote+"\n" for key in keys)
     db = "DATABASE_URL=postgresql://wefix:" + urllib.parse.quote(c["POSTGRES_PASSWORD"], safe="") + "@db:5432/wefix\n"
     return {"website.env": env(WEBSITE)+db, "observability.env": env(METRICS), "logs.env": env(LOGS)}
 
@@ -493,6 +495,35 @@ def previous_config(new, *, scope="production"):
     return None, {}
 
 
+def start_candidate(r, c, *, scope="production"):
+    # docker run reads raw KEY=VALUE lines, not Compose dotenv syntax.
+    # This file lives only for the synchronous container creation, is root
+    # private, and is never passed as a secret-bearing command argument.
+    with tempfile.TemporaryDirectory(prefix=".candidate-env-", dir=CONFIG) as d:
+        path = Path(d)/"website.env"
+        write_private(path, render_config(c, scope=scope, compose_dotenv=False)["website.env"])
+        return docker("run","-d","--name",CANDIDATE,"--network",PROJECT+"_default",
+                      "--env-file",str(path),"--read-only",
+                      "--tmpfs","/tmp:size=32m,mode=1777,noexec,nosuid,nodev",
+                      "--cap-drop","ALL","--security-opt","no-new-privileges:true",
+                      "--memory","512m","--pids-limit","128",r["image"],
+                      label="Private candidate startup failed").stdout.decode().strip()
+
+
+def retain_candidate_diagnostics(cid):
+    # Candidate logs may include secrets: keep a bounded root-only snapshot,
+    # never forward it to the runner or include it in a Hold message.
+    try:
+        state = docker("inspect","--format","{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}",
+                       cid, allow_failure=True, timeout=15)
+        logs = docker("logs","--tail","100",cid, allow_failure=True, timeout=15)
+        write_private(PENDING/"candidate-state.txt", (state.stdout + state.stderr)[-4096:])
+        write_private(PENDING/"candidate-logs.txt", (logs.stdout + logs.stderr)[-65536:])
+        print("HOLD: candidate diagnostics retained in protected pending state", file=sys.stderr)
+    except Exception:
+        print("HOLD: unable to retain candidate diagnostics", file=sys.stderr)
+
+
 def deploy(payload, *, scope="production"):
     validate_payload(payload, scope=scope)
     r = payload["release"]
@@ -529,12 +560,7 @@ def deploy(payload, *, scope="production"):
         compose(r,"run","--rm","--no-deps","--pull","never","migrate",
                 timeout=300,label="Better Auth migration failed")
         # No published candidate port; only a private network and docker exec.
-        cid = docker("run","-d","--name",CANDIDATE,"--network",PROJECT+"_default",
-                     "--env-file",str(CONFIG/"website.env"),"--read-only",
-                     "--tmpfs","/tmp:size=32m,mode=1777,noexec,nosuid,nodev",
-                     "--cap-drop","ALL","--security-opt","no-new-privileges:true",
-                     "--memory","512m","--pids-limit","128",r["image"],
-                     label="Private candidate startup failed").stdout.decode().strip()
+        cid = start_candidate(r, payload["config"], scope=scope)
         require(matches(r"[a-f0-9]{12,64}",cid),"Invalid candidate container")
         verify_runtime(cid,r,smoke_help=True,scope=scope)
         docker("rm","-f",cid,label="Candidate cleanup failed")
@@ -549,6 +575,7 @@ def deploy(payload, *, scope="production"):
         print(f"WEFIX_PRIVATE_DEPLOYMENT=PASS tag={r['tag']} sha={r['sha']} image={r['image']}",flush=True)
     except Exception:
         if cid and matches(r"[a-f0-9]{12,64}",cid):
+            retain_candidate_diagnostics(cid)
             docker("rm","-f",cid,allow_failure=True)
         if old:
             try:
