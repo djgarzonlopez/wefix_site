@@ -12,8 +12,10 @@ export function required(name) {
 }
 export function validateEnvironment() {
   const u = new URL(origin);
-  if (u.origin !== origin || (isProduction && origin !== ORIGIN)) throw new Error("Invalid BETTER_AUTH_URL");
-  if (isProduction && process.env.BETTER_AUTH_TRUSTED_ORIGINS !== ORIGIN) throw new Error("Invalid trusted origin");
+  const uat = process.env.MAI_LOGS_ENVIRONMENT === "uat" && process.env.RELEASE_TAG === "v0.0.0";
+  const expected = uat ? "https://uat.wefix.pics" : ORIGIN;
+  if (u.origin !== origin || (isProduction && origin !== expected)) throw new Error("Invalid BETTER_AUTH_URL");
+  if (isProduction && process.env.BETTER_AUTH_TRUSTED_ORIGINS !== expected) throw new Error("Invalid trusted origin");
   if (required("BETTER_AUTH_SECRET").length < 48) throw new Error("BETTER_AUTH_SECRET must be at least 48 characters");
   required("GOOGLE_CLIENT_ID"); required("GOOGLE_CLIENT_SECRET");
   if (!/^postgres(?:ql)?:\/\//.test(required("DATABASE_URL"))) throw new Error("PostgreSQL required");

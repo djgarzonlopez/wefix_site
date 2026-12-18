@@ -25,12 +25,15 @@ ROOT = Path("/opt/apps/wefix")
 CONFIG = Path("/etc/wefix")
 BACKUPS = Path("/var/backups/wefix")
 MARKER = CONFIG / "host-id"
+SCOPE_MARKER = CONFIG / "deployment-environment"
 CURRENT = ROOT / "current.json"
 PENDING = ROOT / "pending"
 VOLUME = "wefix-website_auth-db"
 PROJECT = "wefix-website"
 CANDIDATE = "wefix-website-release-candidate"
 REPOSITORY = "ghcr.io/maistudio-ltd/wefix-website"
+UAT_REPOSITORY = REPOSITORY + "-uat"
+UAT_TAG = "v0.0.0"
 SOURCE = "https://github.com/mAIstudio-ltd/wefix-website"
 LEGACY_REPOSITORY = "ghcr.io/maistudio-ltd/wefix_site"
 MAX_PAYLOAD = 2 * 1024 * 1024
@@ -132,41 +135,53 @@ def validate_stripe(c):
         prices.add(p["price"])
 
 
-def validate_config(c):
+def validate_config(c, *, scope="production"):
+    require(scope in ("production", "uat"), "Unknown deployment scope")
+    is_uat = scope == "uat"
     require(isinstance(c, dict) and set(c) in (KEYS, KEYS - {"GTM_CONTAINER_ID"}), "Unexpected runtime key inventory")
     for key in sorted(KEYS):
+        if is_uat and key in ("CHATWOOT_API_ACCESS_TOKEN", "MAI_SUPPORT_CREDENTIAL_ADMISSION"):
+            require(c[key] == "", "Authenticated support is disabled in UAT")
+            continue
         if key == "GTM_CONTAINER_ID":
+            require(not is_uat or not c.get(key), "Production analytics is disabled in UAT")
             require(c.get(key, "") in ("", "GTM-KP4VPD6Z"), "GTM container is not the reviewed WeFix destination")
             continue
         if key == "WEFIX_CREDIT_PACKAGES":
             continue
         require(isinstance(c[key], str) and VALUE.fullmatch(c[key]), "Missing or unsafe setting: " + key)
     validate_stripe(c)
+    origin = "https://uat.wefix.pics" if is_uat else "https://wefix.pics"
+    environment = "uat" if is_uat else "production"
     fixed = {
-        "BETTER_AUTH_URL": "https://wefix.pics",
-        "BETTER_AUTH_TRUSTED_ORIGINS": "https://wefix.pics",
+        "BETTER_AUTH_URL": origin,
+        "BETTER_AUTH_TRUSTED_ORIGINS": origin,
         "CHATWOOT_BASE_URL": "https://support.rogueterrapin.io",
         "CHATWOOT_HELP_CENTRE_PORTAL_SLUG": "wefix",
         "CHATWOOT_ACCOUNT_ID": "5", "CHATWOOT_INBOX_ID": "9",
-        "MAI_OBSERVABILITY_ENVIRONMENT": "production",
-        "MAI_LOGS_ENVIRONMENT": "production",
+        "MAI_OBSERVABILITY_ENVIRONMENT": environment,
+        "MAI_LOGS_ENVIRONMENT": environment,
     }
     for key, value in fixed.items():
         require(c[key] == value, "Incorrect scope: " + key)
     for key in ("MAI_OBSERVABILITY_HOST", "MAI_LOGS_HOST"):
+        require(not is_uat or c[key] == "wefix-uat", "Incorrect UAT collector host")
         require(matches(r"wefix-[a-z0-9](?:[a-z0-9-]{0,51}[a-z0-9])?", c[key]), "Invalid host label: " + key)
     require(c["MAI_OBSERVABILITY_HOST"] == c["MAI_LOGS_HOST"], "Collector host aliases differ")
     require(matches(r"[A-Za-z0-9_-]+\.apps\.googleusercontent\.com", c["GOOGLE_CLIENT_ID"]), "Invalid Google client ID")
     for key, minimum in (("BETTER_AUTH_SECRET", 48), ("POSTGRES_PASSWORD", 32),
                          ("GOOGLE_CLIENT_SECRET", 16), ("CHATWOOT_API_ACCESS_TOKEN", 16)):
+        if is_uat and key == "CHATWOOT_API_ACCESS_TOKEN":
+            continue
         require(len(c[key]) >= minimum and len(c[key]) <= 512, "Invalid secret length: " + key)
     for key in ("MAI_METRICS_TOKEN", "MAI_LOGS_TOKEN"):
         require(matches(r"[A-Za-z0-9_-]{32,128}", c[key]), "Invalid private collector token: " + key)
     for key in ("MAI_GRAFANA_METRICS_TOKEN", "MAI_GRAFANA_LOGS_TOKEN"):
         require(matches(r"glc_[A-Za-z0-9_+/=-]{32,4092}", c[key]), "Invalid Grafana write token: " + key)
     require(len({c[k] for k in SECRETS}) == len(SECRETS), "Runtime credentials must be independent")
-    require(hmac.compare_digest(c["MAI_SUPPORT_CREDENTIAL_ADMISSION"], admission(c["CHATWOOT_API_ACCESS_TOKEN"])),
-            "Chatwoot admission does not match the WeFix credential")
+    if not is_uat:
+        require(hmac.compare_digest(c["MAI_SUPPORT_CREDENTIAL_ADMISSION"], admission(c["CHATWOOT_API_ACCESS_TOKEN"])),
+                "Chatwoot admission does not match the WeFix credential")
     require(matches(r"https://prometheus-[a-z0-9](?:[a-z0-9-]{0,50}[a-z0-9])?\.grafana\.net/api/prom/push", c["MAI_REMOTE_WRITE_URL"]),
             "Invalid Grafana metrics URL")
     require(matches(r"https://logs-[a-z0-9](?:[a-z0-9-]{0,50}[a-z0-9])?\.grafana\.net/loki/api/v1/push", c["MAI_LOKI_URL"]),
@@ -175,22 +190,27 @@ def validate_config(c):
         require(matches(r"[1-9][0-9]{0,19}", c[key]), "Invalid Grafana instance ID: " + key)
 
 
-def validate_release(r, *, previously_installed=False):
+def validate_release(r, *, previously_installed=False, scope="production"):
+    require(scope in ("production", "uat"), "Unknown deployment scope")
     require(isinstance(r, dict) and set(r) == {"tag", "sha", "image"}, "Invalid release inventory")
     require(matches(TAG, r["tag"]) and matches(SHA, r["sha"]) and r["sha"] != "0"*40,
             "Invalid immutable release identity")
     # The old package is accepted only from the root-owned current record,
     # never from a new deployment payload or a registry pull.
-    require(matches(IMAGE, r["image"]) or
-            (previously_installed and matches(LEGACY_IMAGE, r["image"])),
-            "Expected WeFix GHCR digest")
+    if scope == "uat":
+        require(r["tag"] == UAT_TAG and matches(re.escape(UAT_REPOSITORY) + r"@sha256:[a-f0-9]{64}", r["image"]),
+                "Expected UAT-only image digest and version")
+    else:
+        require(matches(IMAGE, r["image"]) or
+                (previously_installed and matches(LEGACY_IMAGE, r["image"])),
+                "Expected WeFix GHCR digest")
 
 
-def validate_payload(payload):
+def validate_payload(payload, *, scope="production"):
     require(isinstance(payload, dict) and set(payload) == {"release", "config", "files", "registry"},
             "Invalid deployment protocol")
-    validate_release(payload["release"])
-    validate_config(payload["config"])
+    validate_release(payload["release"], scope=scope)
+    validate_config(payload["config"], scope=scope)
     files = payload["files"]
     require(isinstance(files, dict) and set(files) == set(BUNDLE), "Unexpected release file inventory")
     require(all(isinstance(v, str) and 0 < len(v.encode("utf-8")) <= 256*1024 for v in files.values()),
@@ -201,8 +221,8 @@ def validate_payload(payload):
             matches(r"[A-Za-z0-9_]{20,1024}", registry["token"]), "Invalid temporary registry identity")
 
 
-def render_config(c):
-    validate_config(c)
+def render_config(c, *, scope="production"):
+    validate_config(c, scope=scope)
     def env(keys):
         # Canonical compact JSON contains only validated literals. Single
         # quotes prevent Docker Compose dotenv interpolation.
@@ -220,13 +240,13 @@ def runtime_config(environ):
     return config
 
 
-def emit():
+def emit(*, scope="production"):
     r = dict(tag=os.environ.get("RELEASE_TAG", ""), sha=os.environ.get("RELEASE_SHA", ""),
              image=os.environ.get("WEFIX_IMAGE", ""))
     payload = dict(release=r, config=runtime_config(os.environ),
                    files={p: Path(p).read_text(encoding="utf-8") for p in BUNDLE},
                    registry=dict(user=os.environ.get("REGISTRY_USER", ""), token=os.environ.get("REGISTRY_TOKEN", "")))
-    validate_payload(payload)
+    validate_payload(payload, scope=scope)
     data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     require(len(data) <= MAX_PAYLOAD, "Oversized deployment protocol")
     sys.stdout.buffer.write(data)
@@ -286,6 +306,18 @@ def compose(r, *args, **kwargs):
                   env={"WEFIX_IMAGE": r["image"], "WEFIX_WEBSITE_ENV_FILE": str(CONFIG/"website.env")}, **kwargs)
 
 
+def host_scope():
+    # The UAT role is explicitly enrolled by the human operator. An absent
+    # marker preserves the existing production receiver contract; the UAT
+    # hostname must never fall back to production.
+    hostname = os.uname().nodename.split(".")[0]
+    if SCOPE_MARKER.exists():
+        require(read_private(SCOPE_MARKER) == b"uat\n" and hostname == "wefix-uat", "Invalid UAT host enrolment")
+        return "uat"
+    require(hostname != "wefix-uat", "Missing UAT host enrolment")
+    return "production"
+
+
 def verify_host():
     require(os.geteuid() == 0 and os.environ.get("SUDO_USER") == "wefix-deploy", "Dedicated sudo deployment identity required")
     require(os.uname().machine == "x86_64", "Expected amd64 website host")
@@ -326,8 +358,8 @@ def stage_release(r, files):
             shutil.rmtree(temp)
 
 
-def pull_image(r, registry):
-    validate_release(r)
+def pull_image(r, registry, *, scope="production"):
+    validate_release(r, scope=scope)
     # The package may be private. Only the deployment job's short-lived
     # packages:read token is used, in an isolated temporary Docker config.
     with tempfile.TemporaryDirectory(prefix=".registry-", dir=CONFIG) as d:
@@ -337,11 +369,11 @@ def pull_image(r, registry):
         docker("pull", r["image"], env=env, timeout=600, label="Immutable image pull failed")
     labels = json.loads(docker("image", "inspect", r["image"], "--format", "{{json .Config.Labels}}",
                                label="Cannot inspect pulled image").stdout)
-    verify_image_labels(r, labels)
+    verify_image_labels(r, labels, scope=scope)
 
 
-def verify_image_labels(r, labels):
-    validate_release(r)
+def verify_image_labels(r, labels, *, scope="production"):
+    validate_release(r, scope=scope)
     require(isinstance(labels, dict) and labels.get("org.opencontainers.image.source") == SOURCE and
             labels.get("org.opencontainers.image.revision") == r["sha"] and
             labels.get("org.opencontainers.image.version") == r["tag"], "Pulled image labels do not match release")
@@ -367,7 +399,7 @@ def probe(cid, path, request_id):
     return json.loads(result.stdout)
 
 
-def verify_runtime(cid, r, smoke_help=False):
+def verify_runtime(cid, r, smoke_help=False, *, scope="production"):
     require(matches(r"[a-f0-9]{12,64}", cid), "Invalid website container identity")
     request_id = "wefix-deploy-" + uuid.uuid4().hex
     expected = {"status":"ok", "serviceName":"wefix-website", "serviceVersion":r["tag"][1:],
@@ -396,7 +428,7 @@ def verify_runtime(cid, r, smoke_help=False):
     require(len(rows) == 1, "Missing or duplicate correlated readiness log")
     event = rows[0]
     require(event.get("schemaVersion") == 1 and event.get("event") == "health.ready" and
-            event.get("level") == "info" and event.get("environment") == "production" and
+            event.get("level") == "info" and event.get("environment") == ("uat" if scope == "uat" else "production") and
             all(event.get(k) == v for k,v in expected.items() if k != "status"),
             "Incorrect local release log identity")
     require(probe(cid, "/", request_id)["status"] == 200, "Landing page smoke failed")
@@ -442,10 +474,10 @@ def backup_database(r):
     print("AUTH_DB_BACKUP=" + name, flush=True)
 
 
-def previous_config(new):
+def previous_config(new, *, scope="production"):
     if CURRENT.exists():
         old = json.loads(read_private(CURRENT))
-        validate_release(old, previously_installed=True)
+        validate_release(old, previously_installed=True, scope=scope)
         previous = {name:read_private(CONFIG/name) for name in ENV_NAMES}
         values = dict(line.split("=", 1) for line in previous["website.env"].decode().splitlines())
         desired = dict(line.split("=", 1) for line in new["website.env"].splitlines())
@@ -458,11 +490,11 @@ def previous_config(new):
     return None, {}
 
 
-def deploy(payload):
-    validate_payload(payload)
+def deploy(payload, *, scope="production"):
+    validate_payload(payload, scope=scope)
     r = payload["release"]
-    config = render_config(payload["config"])
-    old, previous = previous_config(config)
+    config = render_config(payload["config"], scope=scope)
+    old, previous = previous_config(config, scope=scope)
     volume = docker("volume","ls","--filter","name=^"+VOLUME+"$","--format","{{.Name}}",
                     label="Cannot inspect authentication volume").stdout.decode().splitlines()
     require((volume == [VOLUME]) if old else not volume, "Authentication volume/current release mismatch")
@@ -470,9 +502,9 @@ def deploy(payload):
         require(not docker("ps","-aq","--filter","label=com.docker.compose.project="+PROJECT,
                            label="Cannot inspect existing project").stdout.strip(), "Existing untracked WeFix project")
     if old:
-        verify_runtime(app_id(old), old)
+        verify_runtime(app_id(old), old, scope=scope)
         verify_loopback(old)
-    pull_image(r, payload["registry"])
+    pull_image(r, payload["registry"], scope=scope)
     stage_release(r, payload["files"])
     if old:
         backup_database(old)
@@ -501,13 +533,13 @@ def deploy(payload):
                      "--memory","512m","--pids-limit","128",r["image"],
                      label="Private candidate startup failed").stdout.decode().strip()
         require(matches(r"[a-f0-9]{12,64}",cid),"Invalid candidate container")
-        verify_runtime(cid,r,smoke_help=True)
+        verify_runtime(cid,r,smoke_help=True,scope=scope)
         docker("rm","-f",cid,label="Candidate cleanup failed")
         cid = None
         switched = True
         compose(r,"up","-d","--no-deps","--no-build","--pull","never","--force-recreate","website",
                 timeout=180,label="Website replacement failed")
-        verify_runtime(app_id(r),r,smoke_help=True)
+        verify_runtime(app_id(r),r,smoke_help=True,scope=scope)
         verify_loopback(r)
         write_private(CURRENT,json.dumps(r,separators=(",",":")))
         shutil.rmtree(PENDING)
@@ -522,7 +554,7 @@ def deploy(payload):
                 if switched:
                     compose(old,"up","-d","--no-deps","--no-build","--pull","never","--force-recreate","website",
                             timeout=180,label="Previous image restart failed")
-                verify_runtime(app_id(old),old)
+                verify_runtime(app_id(old),old,scope=scope)
                 verify_loopback(old)
                 write_private(CURRENT,json.dumps(old,separators=(",",":")))
                 shutil.rmtree(PENDING)
@@ -538,17 +570,18 @@ def deploy(payload):
 
 def main():
     os.umask(0o077)
-    if sys.argv[1:] == ["--emit"]:
-        emit()
+    if sys.argv[1:] in (["--emit"], ["--emit-uat"]):
+        emit(scope="uat" if sys.argv[1] == "--emit-uat" else "production")
         return
     require(not sys.argv[1:], "Unexpected host command arguments")
     verify_host()
+    scope = host_scope()
     with (ROOT/"deploy.lock").open("a+b") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         require(not PENDING.exists(), "Pending deployment requires reconciliation")
         raw = sys.stdin.buffer.read(MAX_PAYLOAD+1)
         require(0 < len(raw) <= MAX_PAYLOAD, "Invalid deployment payload size")
-        deploy(json.loads(raw))
+        deploy(json.loads(raw), scope=scope)
 
 
 if __name__ == "__main__":

@@ -95,7 +95,7 @@ jobs:
           bash tests/website-compose-ci.sh
   static:
     name: Static checks
-    runs-on: ${{ fromJSON(vars.RT_LINUX_CI_RUNNER || '["ubuntu-24.04"]') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262

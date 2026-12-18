@@ -16,7 +16,7 @@ matches() {
 }
 matches "${MAI_METRICS_TOKEN:-}" '[A-Za-z0-9_-]{32,128}' || hold "invalid scrape credential"
 matches "${MAI_OBSERVABILITY_HOST:-}" 'wefix-[a-z0-9]([a-z0-9-]{0,51}[a-z0-9])?' || hold "invalid stable host alias"
-matches "${MAI_OBSERVABILITY_ENVIRONMENT:-}" 'development|staging|production|prelaunch' || hold "invalid environment"
+matches "${MAI_OBSERVABILITY_ENVIRONMENT:-}" 'development|staging|uat|production|prelaunch' || hold "invalid environment"
 # Exact Grafana Cloud Prometheus HTTPS endpoint, without userinfo, port, query, fragment or redirect.
 matches "${MAI_REMOTE_WRITE_URL:-}" 'https://prometheus-[a-z0-9]([a-z0-9-]{0,50}[a-z0-9])?\.grafana\.net/api/prom/push' || hold "invalid Grafana metrics endpoint"
 matches "${MAI_GRAFANA_METRICS_USER:-}" '[1-9][0-9]{0,19}' || hold "invalid Grafana metrics account"

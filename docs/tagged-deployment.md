@@ -6,7 +6,7 @@ This is scoped alignment with the RT release model, not a claim of full
 Rogue Terrapin fleet or Playbook adoption. Reference the reviewed
 [CI/CD standard](https://github.com/shtu84/rogueterrapin-playbook/blob/3c45e8d2f73e64ec4c290c766d60a24407b0eeca/docs/standards/ci-cd.md)
 and [tagged release runbook](https://github.com/shtu84/rogueterrapin-playbook/blob/3c45e8d2f73e64ec4c290c766d60a24407b0eeca/docs/runbooks/tagged-production-release.md).
-The two canonical workflows are CI and Deploy Production. PR and main
+The canonical workflows are CI, Deploy UAT and Deploy Production. See [UAT deployment](uat-deployment.md) for automatic successful-main CI deployment to the separately enrolled UAT host. PR and main
 pushes run CI; the extra main check is the owner's requested post-merge
 gate. GitHub-hosted CI is deliberate: this repository is not enrolled
 in the RT runner trust boundary and uses npm rather than the shared
@@ -14,7 +14,7 @@ pnpm CI interface.
 
 Create an unused stable tag from reviewed main, push it once, open
 Actions > Deploy Production, select that exact tag under Use workflow
-from, and Run workflow. No branch deployments, automatic tag-push
+from, and Run workflow. No production branch deployments, automatic tag-push
 deployments, duplicate tag inputs or confirmation checkbox. Require the
 canonical GitHub Actions CI check in an active main ruleset, PR merges
 only, no routine bypass, and restrict release tags against unauthorized

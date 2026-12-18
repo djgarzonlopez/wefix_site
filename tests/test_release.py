@@ -4,6 +4,8 @@ import unittest
 import json
 import subprocess
 import sys
+from unittest.mock import patch
+from types import SimpleNamespace
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("wefix_release", ROOT/"deploy/website/release.py")
@@ -96,6 +98,7 @@ class ReleaseContract(unittest.TestCase):
             ("POSTGRES_PASSWORD","contains$interpolation"),
             ("GOOGLE_CLIENT_SECRET","secret\nMALICIOUS=1"),
             ("MAI_LOGS_ENVIRONMENT","staging"),
+            ("MAI_LOGS_ENVIRONMENT","uat"),
         ]:
             with self.subTest(k=k):
                 with self.assertRaises(release.Hold) as e:
@@ -148,7 +151,7 @@ class ReleaseContract(unittest.TestCase):
     def test_workflow_boundary(self):
         ci=(ROOT/".github/workflows/ci.yml").read_text()
         deploy=(ROOT/".github/workflows/deploy-production.yml").read_text()
-        self.assertEqual(sorted(p.name for p in (ROOT/".github/workflows").glob("*.yml")),["ci.yml","deploy-production.yml"])
+        self.assertEqual(sorted(p.name for p in (ROOT/".github/workflows").glob("*.yml")),["ci.yml","deploy-production.yml","deploy-uat.yml"])
         self.assertIn("name: CI\n",ci)
         self.assertIn("branches: [main]",ci)
         self.assertNotIn("secrets.",ci)
@@ -164,3 +167,73 @@ class ReleaseContract(unittest.TestCase):
         self.assertEqual(deploy.count(release.REPOSITORY), 4)
         self.assertIn("org.opencontainers.image.source="+release.SOURCE, deploy)
         self.assertNotIn(release.LEGACY_REPOSITORY, deploy)
+
+    def test_uat_scope_and_isolation(self):
+        c = fixture()
+        c.update(BETTER_AUTH_URL="https://uat.wefix.pics",
+                 BETTER_AUTH_TRUSTED_ORIGINS="https://uat.wefix.pics",
+                 MAI_LOGS_ENVIRONMENT="uat", MAI_OBSERVABILITY_ENVIRONMENT="uat",
+                 MAI_LOGS_HOST="wefix-uat", MAI_OBSERVABILITY_HOST="wefix-uat",
+                 CHATWOOT_API_ACCESS_TOKEN="", MAI_SUPPORT_CREDENTIAL_ADMISSION="")
+        r = {"tag": release.UAT_TAG, "sha": "a"*40, "image": release.UAT_REPOSITORY+"@sha256:"+"b"*64}
+        release.validate_config(c, scope="uat")
+        release.validate_release(r, scope="uat")
+        out = release.render_config(c, scope="uat")
+        self.assertIn("MAI_LOGS_ENVIRONMENT=uat\n", out["website.env"])
+        self.assertIn("CHATWOOT_API_ACCESS_TOKEN=\n", out["website.env"])
+        with self.assertRaises(release.Hold):
+            release.validate_release(r)
+        with self.assertRaises(release.Hold):
+            release.validate_release({**r, "image": release.REPOSITORY+"@sha256:"+"b"*64}, scope="uat")
+        with self.assertRaises(release.Hold):
+            release.validate_config(c)
+        with self.assertRaises(release.Hold):
+            release.validate_config(fixture(), scope="uat")
+        for bad in ({"STRIPE_MODE":"live"}, {"GTM_CONTAINER_ID":"GTM-KP4VPD6Z"},
+                    {"CHATWOOT_API_ACCESS_TOKEN":"c"*32}, {"MAI_LOGS_HOST":"wefix-prod"},
+                    {"BETTER_AUTH_URL":"https://wefix.pics"}):
+            with self.assertRaises(release.Hold):
+                release.validate_config({**c, **bad}, scope="uat")
+        env = {**c, "RELEASE_TAG":r["tag"], "RELEASE_SHA":r["sha"], "WEFIX_IMAGE":r["image"],
+               "REGISTRY_USER":"github-actions[bot]", "REGISTRY_TOKEN":"x"*64}
+        result = subprocess.run([sys.executable, "-I", str(ROOT/"deploy/website/release.py"), "--emit-uat"],
+                                cwd=ROOT, env=env, capture_output=True, check=True)
+        release.validate_payload(json.loads(result.stdout), scope="uat")
+        with self.assertRaises(release.Hold):
+            release.validate_payload(json.loads(result.stdout))
+
+    def test_uat_host_role(self):
+        with patch.object(release.os, "uname", return_value=SimpleNamespace(nodename="wefix-uat")), \
+             patch.object(release, "SCOPE_MARKER") as marker, patch.object(release, "read_private", return_value=b"uat\n"):
+            marker.exists.return_value = True
+            self.assertEqual(release.host_scope(), "uat")
+            marker.exists.return_value = False
+            with self.assertRaises(release.Hold):
+                release.host_scope()
+        with patch.object(release.os, "uname", return_value=SimpleNamespace(nodename="wefix-prod")), \
+             patch.object(release, "SCOPE_MARKER") as marker, patch.object(release, "read_private", return_value=b"uat\n"):
+            marker.exists.return_value = False
+            self.assertEqual(release.host_scope(), "production")
+            marker.exists.return_value = True
+            with self.assertRaises(release.Hold):
+                release.host_scope()
+
+    def test_uat_workflow_boundary(self):
+        uat = (ROOT/".github/workflows/deploy-uat.yml").read_text()
+        for value in ("workflow_run:", "workflows: [CI]", "branches: [main]", "types: [completed]",
+                      "github.event.workflow_run.event == 'push'", "github.event.workflow_run.conclusion == 'success'",
+                      "github.event.workflow_run.head_repository.full_name == github.repository",
+                      "environment:\n      name: uat", "145.225.86.36", release.UAT_REPOSITORY,
+                      "release.py --emit-uat", "secrets.DEPLOY_SSH_PRIVATE_KEY", "StrictHostKeyChecking=yes",
+                      "git ls-remote origin refs/heads/main"):
+            self.assertIn(value, uat)
+        self.assertNotIn("name: production", uat)
+        self.assertNotIn("secrets.UAT_", uat)
+        self.assertNotIn("rogueterrapin-ci-workflows", uat)
+        self.assertNotIn("maistudio-ci-workflows", uat)
+        self.assertIn("org.opencontainers.image.source", uat)
+        self.assertIn("SHA256:qSR7x8zUEoiEz4vcHV+uznwkBlT2yAX8IkpXVWc5/9A", uat)
+        self.assertNotIn("RT_LINUX_CI_RUNNER", (ROOT/".github/workflows/ci.yml").read_text())
+        self.assertIn("secrets.POSTGRES_PASSWORD", uat)
+        self.assertIn("secrets.BETTER_AUTH_SECRET", uat)
+        self.assertNotIn("ssh-keyscan", uat)

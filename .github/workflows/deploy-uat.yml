@@ -1,0 +1,217 @@
+name: Deploy UAT
+
+# Deploy only a successful post-merge CI run on canonical main.
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Prepare immutable UAT website image
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      packages: write
+    outputs:
+      tag: v0.0.0
+      sha: ${{ github.event.workflow_run.head_sha }}
+      image: ${{ steps.image.outputs.immutable-image }}
+      current: ${{ steps.current.outputs.current }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Confirm exact CI source
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SHA"
+      - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435
+      - uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: existing
+        name: Check immutable SHA selector (fail closed on registry errors)
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -Eeuo pipefail
+          ref="ghcr.io/maistudio-ltd/wefix-website-uat:$SHA"
+          if docker manifest inspect "$ref" >/dev/null 2>"$RUNNER_TEMP/wefix-manifest.err"; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif grep -Eiq '(^|: )(manifest unknown|no such manifest|name unknown)(:|$)' "$RUNNER_TEMP/wefix-manifest.err"; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Unable to prove the image selector is absent; refusing to overwrite or build."
+            exit 1
+          fi
+      - name: Build and publish immutable website image
+        if: steps.existing.outputs.exists == 'false'
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/maistudio-ltd/wefix-website-uat:${{ github.event.workflow_run.head_sha }}
+          build-args: |
+            RELEASE_TAG=v0.0.0
+            RELEASE_SHA=${{ github.event.workflow_run.head_sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/mAIstudio-ltd/wefix-website
+            org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
+            org.opencontainers.image.version=v0.0.0
+          provenance: true
+          sbom: true
+      - id: image
+        name: Resolve and verify immutable UAT image
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -Eeuo pipefail
+          repo=ghcr.io/maistudio-ltd/wefix-website-uat
+          [[ "$SHA" =~ ^[a-f0-9]{40}$ ]]
+          ref="$repo:$SHA"
+          docker pull "$ref"
+          digests="$(docker image inspect "$ref" --format '{{range .RepoDigests}}{{println .}}{{end}}')"
+          mapfile -t matching < <(printf '%s\n' "$digests" | grep -F "$repo@" | sort -u)
+          test "${#matching[@]}" -eq 1
+          immutable="${matching[0]}"
+          [[ "$immutable" =~ ^ghcr\.io/maistudio-ltd/wefix-website-uat@sha256:[a-f0-9]{64}$ ]]
+          test "$(docker image inspect "$immutable" --format '{{index .Config.Labels "org.opencontainers.image.source"}}')" = "https://github.com/mAIstudio-ltd/wefix-website"
+          test "$(docker image inspect "$immutable" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$SHA"
+          test "$(docker image inspect "$immutable" --format '{{index .Config.Labels "org.opencontainers.image.version"}}')" = "v0.0.0"
+          printf 'immutable-image=%s\n' "$immutable" >> "$GITHUB_OUTPUT"
+      - id: current
+        name: Check whether CI source is still main
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -Eeuo pipefail
+          current="$(git ls-remote origin refs/heads/main | cut -f1)"
+          test -n "$current"
+          if [[ "$current" == "$SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    name: Deploy main to UAT
+    needs: prepare
+    if: needs.prepare.outputs.current == 'true'
+    concurrency:
+      group: wefix-deploy-uat
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment:
+      name: uat
+      url: https://uat.wefix.pics
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      - name: Verify UAT destination
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+        run: test "$DEPLOY_HOST" = 145.225.86.36
+      - name: Stream protected configuration and deploy exact digest
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_SHA: ${{ needs.prepare.outputs.sha }}
+          WEFIX_IMAGE: ${{ needs.prepare.outputs.image }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
+          DEPLOY_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_SSH_KNOWN_HOSTS }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          GTM_CONTAINER_ID: ""
+          STRIPE_MODE: test
+          STRIPE_ACCOUNT_ID: ${{ vars.STRIPE_ACCOUNT_ID }}
+          STRIPE_PUBLISHABLE_KEY: ${{ vars.STRIPE_PUBLISHABLE_KEY }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          WEFIX_CREDIT_PACKAGES: ${{ vars.WEFIX_CREDIT_PACKAGES }}
+          BETTER_AUTH_URL: https://uat.wefix.pics
+          BETTER_AUTH_TRUSTED_ORIGINS: https://uat.wefix.pics
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          CHATWOOT_BASE_URL: https://support.rogueterrapin.io
+          CHATWOOT_HELP_CENTRE_PORTAL_SLUG: wefix
+          CHATWOOT_ACCOUNT_ID: "5"
+          CHATWOOT_INBOX_ID: "9"
+          CHATWOOT_API_ACCESS_TOKEN: ""
+          MAI_SUPPORT_CREDENTIAL_ADMISSION: ""
+          MAI_METRICS_TOKEN: ${{ secrets.MAI_METRICS_TOKEN }}
+          MAI_LOGS_TOKEN: ${{ secrets.MAI_LOGS_TOKEN }}
+          MAI_OBSERVABILITY_HOST: wefix-uat
+          MAI_OBSERVABILITY_ENVIRONMENT: uat
+          MAI_REMOTE_WRITE_URL: ${{ vars.MAI_REMOTE_WRITE_URL }}
+          MAI_GRAFANA_METRICS_USER: ${{ vars.MAI_GRAFANA_METRICS_USER }}
+          MAI_GRAFANA_METRICS_TOKEN: ${{ secrets.MAI_GRAFANA_METRICS_TOKEN }}
+          MAI_LOGS_HOST: wefix-uat
+          MAI_LOGS_ENVIRONMENT: uat
+          MAI_LOKI_URL: ${{ vars.MAI_LOKI_URL }}
+          MAI_GRAFANA_LOGS_USER: ${{ vars.MAI_GRAFANA_LOGS_USER }}
+          MAI_GRAFANA_LOGS_TOKEN: ${{ secrets.MAI_GRAFANA_LOGS_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test "$DEPLOY_PORT" = 22
+          test "$DEPLOY_HOST" = 145.225.86.36
+          # Never roll back UAT to an obsolete main commit when CI completes out of order.
+          current="$(git ls-remote origin refs/heads/main | cut -f1)"
+          test -n "$current"
+          if [[ "$current" != "$RELEASE_SHA" ]]; then
+            echo "::notice::Main has moved; skipping superseded UAT deployment."
+            exit 0
+          fi
+          test "$DEPLOY_USER" = wefix-deploy
+          test -n "$DEPLOY_PRIVATE_KEY"
+          test -n "$DEPLOY_KNOWN_HOSTS"
+          ssh_dir="$(mktemp -d "$RUNNER_TEMP/wefix-uat-ssh.XXXXXX")"
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          IDENTITY_FILE="$ssh_dir/key"
+          KNOWN_HOSTS_FILE="$ssh_dir/known_hosts"
+          printf '%s\n' "$DEPLOY_PRIVATE_KEY" > "$IDENTITY_FILE"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$KNOWN_HOSTS_FILE"
+          unset DEPLOY_PRIVATE_KEY DEPLOY_KNOWN_HOSTS
+          chmod 600 "$IDENTITY_FILE" "$KNOWN_HOSTS_FILE"
+          ssh-keygen -y -P '' -f "$IDENTITY_FILE" >/dev/null
+          # Only the independently verified UAT host key is accepted.
+          test "$(awk 'NF {n++} END {print n+0}' "$KNOWN_HOSTS_FILE")" = 1
+          ssh-keygen -F "$DEPLOY_HOST" -f "$KNOWN_HOSTS_FILE" >/dev/null
+          test "$(ssh-keygen -lf "$KNOWN_HOSTS_FILE" | awk '{print $2}')" = "SHA256:qSR7x8zUEoiEz4vcHV+uznwkBlT2yAX8IkpXVWc5/9A"
+          # Never print, upload, or put the secret payload into an argv string.
+          # The host command is fixed; its root helper is enrolled separately.
+          python3 -I deploy/website/release.py --emit-uat |
+            ssh -T -o BatchMode=yes -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$KNOWN_HOSTS_FILE" \
+              -o ClearAllForwardings=yes -o ConnectTimeout=15 \
+              -i "$IDENTITY_FILE" -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
+              'sudo -n /usr/local/sbin/wefix-deploy'
