@@ -4,6 +4,7 @@ const require=createRequire(process.env.WEFIX_BROWSER_PACKAGE);
 const {chromium}=require("playwright");
 const base="http://127.0.0.1:8082";
 const waitlist="https://djgl.lol/wefix/api/waitlist";
+const pricing="https://djgl.lol/wefix/api/pricing";
 const browser=await chromium.launch({headless:true});
 try {
   for(const viewport of [{width:1440,height:1000},{width:390,height:844}]){
@@ -12,6 +13,11 @@ try {
     page.on("pageerror",error=>errors.push(String(error)));
     const blocked=[];
     page.on("console",message=>{if(message.text().includes("Content Security Policy"))blocked.push(message.text());});
+    let pricingFail=false;
+    await page.route(pricing,async route=>{
+      assert.equal(route.request().method(),"GET");
+      await route.fulfill({status:pricingFail?503:200,headers:{"access-control-allow-origin":base},contentType:"application/json",body:JSON.stringify({currency:"EUR",vat_included:true,packs:[{name:"Starter",credits:10,price_eur:5,per_credit_eur:0.5}],costs:{upscale:1,restore:2,both:3}})});
+    });
     let submissions=0;
     let fail=false;
     await page.route(waitlist,async route=>{
@@ -26,6 +32,11 @@ try {
     const assetErrors=[];
     page.on("response",response=>{if(response.url().startsWith(base+"/")&&/\/(?:assets|css|js)\//.test(response.url())&&response.status()>=400)assetErrors.push(response.url());});
     await page.goto(base+"/",{waitUntil:"networkidle"});
+    await page.locator("#pack-live").waitFor({state:"visible"});
+    assert.equal(await page.locator("#pack-grid .pack-card b").textContent(),"Starter");
+    assert.match(await page.locator("#pack-costs").textContent(),/Restore 2 credits/);
+    assert.match(await page.locator("#pack-from").textContent(),/from €0.500/);
+    assert.equal(await page.locator("#pack-status").isVisible(),false);
     assert.equal(await page.title(),"WeFix: upscale small photos, restore old ones");
     assert.equal(await page.locator(".compare input[type=range]").count(),6);
     assert.equal(await page.locator("#examples .example").count(),4);
@@ -175,7 +186,12 @@ try {
     assert.equal(await page.getByRole("button",{name:"Continue with Google"}).getAttribute("data-support-reference"),null);
     assert.deepEqual(errors,[]);
     assert.deepEqual(blocked,[]);
-    await page.goto(base+"/?theme=warm");
+    pricingFail=true;
+    await page.goto(base+"/?theme=warm",{waitUntil:"networkidle"});
+    assert.equal(await page.locator("#pack-live").isVisible(),false);
+    assert.equal(await page.locator("#pack-status").isVisible(),false);
+    assert.match(await page.locator("#pack-from").textContent(),/€ —/);
+    assert.deepEqual(blocked,[]);
     assert.equal(await page.locator("html").getAttribute("data-theme"),"warm");
     await page.close();
   }

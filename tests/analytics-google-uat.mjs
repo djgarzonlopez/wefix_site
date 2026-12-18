@@ -41,6 +41,8 @@ await context.route("**/*",async route=>{
       }
       return violation(route,"Unexpected first-party request");
     }
+    if(u.href==="https://djgl.lol/wefix/api/pricing"&&req.method()==="GET")
+      return route.fulfill({headers:{"access-control-allow-origin":origin},contentType:"application/json",body:JSON.stringify({packs:[],costs:{}})});
     if(u.href==="https://djgl.lol/wefix/api/waitlist"&&req.method()==="POST")
       return route.fulfill({status:failWaitlist?503:200,headers:{"access-control-allow-origin":origin},contentType:"application/json",body:JSON.stringify({ok:!failWaitlist})});
     if(u.href==="https://djgl.lol/wefix"&&req.isNavigationRequest())

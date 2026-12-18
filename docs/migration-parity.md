@@ -3,19 +3,20 @@
 The original public site must remain unchanged apart from adding the native
 Help Centre. Baseline: f28bd9de63bdd8f1ddf7d627ac3785c5fb31ce12, Pages run 49374095232.
 The original marketing HTML is retained as a CI fixture and its Git blob
-verified. Production index.html differs only by two Help Centre links.
-All original copy, upscaling/restoration tabs and comparison sliders,
-repair examples, pricing placeholders, FAQs, waitlist and legacy CTA
-destinations are preserved. CSS changes are restricted to responsive
-navigation so the new link is reachable on mobile. Original js/main.js
-is byte-for-byte identical. The branded 404 page retains its design and
+verified. Production index.html differs by two Help Centre links and the
+reviewed live-pricing markup. All original copy, upscaling/restoration tabs
+and comparison sliders, repair examples, FAQs, waitlist and legacy CTA
+destinations are preserved. CSS changes cover responsive navigation and the
+live credit-pack cards. js/main.js keeps the original interactions and adds
+a public pricing fetch with placeholder fallback. The branded 404 page retains its design and
 uses root-relative links compatible with the backend CSP and nested paths.
 
 The first hosting cutover is not the native processing product cutover.
 The landing page continues to direct upload CTAs to
 https://djgl.lol/wefix and submits the existing waitlist form to
-https://djgl.lol/wefix/api/waitlist. The landing-page-only CSP permits that
-exact existing waitlist URL; authenticated routes remain same-origin.
+https://djgl.lol/wefix/api/waitlist and reads public pack prices from
+https://djgl.lol/wefix/api/pricing. The landing-page-only CSP permits those
+exact existing waitlist and pricing URLs; authenticated routes remain same-origin.
 Native Better Auth and Help Centre/My Tickets are part of the same website,
 with the original header/footer and photo-tool CTA. Google sign-in returns
 to My Tickets, not a second photo app. The former native /app redirects
