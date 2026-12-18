@@ -23,8 +23,8 @@ test("history loads older pages, preserves test copy and refreshes from the begi
   await browser([page,{mode:"test",items:[purchase(3),purchase(2),purchase(1)],nextCursor:null},{mode:"test",items:[purchase(54)],nextCursor:null}],async({get,calls})=>{
     const list=get("purchase-list"),older=get("load-older");
     assert.equal(list.children.length,50);assert.equal(older.hidden,false);
-    assert.equal(list.children[0].children[1].textContent,"Test credits recorded");
-    assert.match(get("history-caption").textContent,/cannot be spent/);
+    assert.equal(list.children[0].children[1].textContent,"Credits added");
+    assert.match(get("history-caption").textContent,/Only verified payments/);
     await older.onclick();
     assert.equal(list.children.length,53);assert.equal(older.hidden,true);
     assert.match(get("history-status").textContent,/All purchases loaded/);

@@ -174,7 +174,7 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
       if((await conn.query("SELECT 1 FROM wefix_account_deletions WHERE user_id=$1",[user.id])).rowCount)throw error(409);
       if((await conn.query("SELECT 1 FROM wefix_purchases WHERE user_id=$1 AND stripe_account=$2 AND stripe_mode=$3 AND state IN (\'pending\',\'paid\') AND id<>$4 LIMIT 1",[user.id,...scope,id])).rowCount)throw error(409);
       await consumeBudget(conn,user.id);
-      await conn.query("INSERT INTO wefix_purchases(id,user_id,subject,email,package_id,price_id,credits,amount,currency,stripe_account,stripe_mode,customer_identity_required,session_tracking_required) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,true) ON CONFLICT(id) DO NOTHING",
+      await conn.query("INSERT INTO wefix_purchases(id,user_id,subject,email,package_id,price_id,credits,amount,currency,stripe_account,stripe_mode,customer_identity_required,session_tracking_required,save_payment_method) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,true,true,($11='test')) ON CONFLICT(id) DO NOTHING",
       [id,user.id,user.subject,user.email,pkg.id,pkg.price,pkg.credits,pkg.amount,pkg.currency,...scope]);
       await conn.query("COMMIT");
     }catch(err){await conn.query("ROLLBACK");throw err;}finally{conn.release();}

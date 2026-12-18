@@ -76,6 +76,7 @@ test("PostgreSQL purchase lifecycle, concurrent checkout and exactly-once sandbo
     assert.ok(attempts.filter(x=>x.status==="rejected").every(x=>x.reason.status===409));
     assert.equal(creates,1);
     const q=successes[0].value;
+    assert.equal((await pool.query("SELECT save_payment_method FROM wefix_purchases WHERE id=$1",[q.id])).rows[0].save_payment_method,true);
     assert.equal((await svc.outstanding(user)).id,q.id);
     assert.equal(await svc.outstanding(other),null);
     await assert.rejects(svc.recover(q.id,other),{status:404});
