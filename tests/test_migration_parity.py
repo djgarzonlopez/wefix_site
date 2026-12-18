@@ -34,6 +34,8 @@ class MarketingParity(unittest.TestCase):
         current = current.replace(b'<li id="pack-note">', b'<li>', 1)
         self.assertEqual(current.count(b'<p class="placeholder-note" id="pack-launch-note">'), 1)
         current = current.replace(b'<p class="placeholder-note" id="pack-launch-note">', b'<p class="placeholder-note">', 1)
+        self.assertEqual(current.count(b'href="/app" data-app-link'), 3)
+        current = current.replace(b'href="/app" data-app-link', b'href="#" data-app-link')
         self.assertEqual(current, original)
 
     def test_original_interactions_and_destinations(self):
@@ -49,4 +51,6 @@ class MarketingParity(unittest.TestCase):
         original, pricing = current.split(marker, 1)
         self.assertIn(b"fetch(PRICING_URL,", pricing)
         self.assertIn(b".catch(fallback)", pricing)
+        self.assertEqual(original.count(b'const APP_URL = "/app";'), 1)
+        original = original.replace(b'const APP_URL = "/app";', b'const APP_URL = "https://djgl.lol/wefix";', 1)
         self.assertEqual(git_blob(original.replace(pricing_config, b"", 1).replace(hook, b"", 1)), "5ac1d092109658d7d9ba8286d8379129da4bdf0e")

@@ -43,7 +43,8 @@ await context.route("**/*",async route=>{
   if(u.href==="https://djgl.lol/wefix/api/waitlist"){
     return route.fulfill({status:fail?503:200,headers:{"access-control-allow-origin":origin},contentType:"application/json",body:JSON.stringify({ok:!fail})});
   }
-  if(u.href==="https://djgl.lol/wefix")return route.fulfill({contentType:"text/html",body:"<body>Incumbent tool</body>"});
+  if(u.href===origin+"/app")return route.fulfill({status:303,headers:{location:"/sign-in?next=app"}});
+  if(u.href===origin+"/sign-in?next=app")return route.fulfill({contentType:"text/html",body:"<body>Sign in</body>"});
   unexpected.push(u.origin+u.pathname);
   return route.abort();
 });

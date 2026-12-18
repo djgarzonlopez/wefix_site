@@ -42,7 +42,7 @@ try {
     assert.equal(await page.locator("#examples .example").count(),4);
     assert.equal(await page.locator("#tab-upscale").getAttribute("aria-selected"),"true");
     assert(await page.locator('header a[href="/help"]').isVisible());
-    assert.equal(await page.locator("[data-app-link]").first().getAttribute("href"),"https://djgl.lol/wefix");
+    assert.equal(await page.locator("[data-app-link]").first().getAttribute("href"),"/app");
     await page.locator("#tab-restore").click();
     assert(await page.locator("#panel-restore").isVisible());
     assert.equal(await page.locator("#tab-restore").getAttribute("aria-selected"),"true");
@@ -86,11 +86,15 @@ try {
     assert.equal(await page.locator('header a[href="/#pricing"]').count(),1);
     const upload=page.getByRole("link",{name:"Upload a photo",exact:true});
     assert(await upload.isVisible());
-    assert.equal(await upload.getAttribute("href"),"https://djgl.lol/wefix");
-    assert.equal(await page.locator('header a[href="/app"]').count(),0);
+    assert.equal(await upload.getAttribute("href"),"/app");
+    assert.equal(await page.locator('header a[href="/app"]').count(),1);
+    assert.equal(await page.getByText("Need more help?",{exact:true}).count(),0);
     const redirect=await page.request.get(base+"/app",{maxRedirects:0});
     assert.equal(redirect.status(),303);
-    assert.equal(redirect.headers().location,"https://djgl.lol/wefix");
+    assert.equal(redirect.headers().location,"/sign-in?next=app");
+    assert.match(redirect.headers()["cache-control"],/no-store/);
+    const loginPage=await page.request.get(base+"/sign-in?next=app");
+    assert.match(await loginPage.text(),/data-app-signin/);
     for(const route of ["/api/wefix/dashboard","/api/wefix-media/photo/00000000-0000-0000-0000-000000000000/full","/api/waitlist"]){
       assert.equal((await page.request.get(base+route)).status(),404);
       assert.equal((await page.request.post(base+route,{data:{}})).status(),404);
@@ -98,6 +102,7 @@ try {
     await page.getByRole("link",{name:"Getting started",exact:true}).click();
     await page.getByRole("link",{name:"A fixture help article",exact:true}).click();
     assert(await page.getByText("This is a published fixture.").isVisible());
+    assert.equal(await page.getByText("Need more help?",{exact:true}).count(),0);
     assert.equal((await page.request.get(base+"/help/articles/wefix-ci-draft")).status(),404);
     await page.goto(base+"/help?q=fixture");
     assert(await page.getByRole("link",{name:"A fixture help article",exact:true}).isVisible());
@@ -116,13 +121,14 @@ try {
     assert(await page.getByRole("link",{name:"Can I add colour to a black-and-white photo?",exact:true}).isVisible());
     await search.fill("nonexistentxyz");
     assert(await page.getByText("No matching articles.",{exact:false}).isVisible());
-    assert(await page.getByRole("link",{name:"Open My Tickets",exact:true}).isVisible());
+    assert.equal(await page.getByRole("link",{name:"Open My Tickets",exact:true}).count(),0);
     await page.getByRole("button",{name:"Clear",exact:true}).click();
     assert(await page.getByRole("heading",{name:"Browse by topic",exact:true}).isVisible());
     assert.deepEqual(requests,[]);
     page.off("request",capture);
     await page.getByRole("link",{name:"Uploading photos",exact:true}).click();
     await page.waitForURL(base+"/help/guides/upload");
+    assert.equal(await page.getByText("Need more help?",{exact:true}).count(),0);
     await page.getByRole("link",{name:"Why won't my photo upload?",exact:true}).click();
     assert(await page.getByRole("heading",{name:"Related articles",exact:true}).isVisible());
     assert(await page.getByRole("link",{name:"Which photos can I upload?",exact:true}).isVisible());

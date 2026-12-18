@@ -36,7 +36,7 @@ for(const [path,status] of routes){
     assert(!setCookies.some(header=>/^(?:__Host-wefix_analytics_v1|_ga(?:_[A-Za-z0-9]+)?)=/i.test(header)),"Analytics cookie mutation: "+context);
     const html=await response.text();
     assert(!/id=["'](?:analytics-consent|wefix-gtm)["']|src=["'][^"']*(?:analytics-consent\.js|googletagmanager\.com|google-analytics\.com)|data-container=["']GTM-/i.test(html),"Analytics markup while policy closed: "+context);
-    if(path==="/app")assert.equal(response.headers.get("location"),"https://djgl.lol/wefix",context);
+    if(path==="/app")assert.equal(response.headers.get("location"),"/sign-in?next=app",context);
     checked++;
   }
 }

@@ -7,7 +7,7 @@ function fixture(){
   const doc={addEventListener:(n,f)=>handlers.set(n,f),removeEventListener:n=>handlers.delete(n)};
   const analytics=createAnalytics({target,hasConsent:()=>consent,isActive:()=>active});
   const detach=bindLandingAnalytics(doc,analytics);
-  const click=(over={})=>handlers.get("click")?.({isTrusted:true,defaultPrevented:false,button:0,target:{closest:()=>({getAttribute:()=>"https://djgl.lol/wefix"})},...over});
+  const click=(over={})=>handlers.get("click")?.({isTrusted:true,defaultPrevented:false,button:0,target:{closest:()=>({getAttribute:()=>"/app"})},...over});
   const join=(source=doc)=>handlers.get("wefix:waitlist-joined")?.({target:source,email:"private@example.com"});
   return {target,doc,click,join,detach,consent:v=>consent=v,active:v=>active=v};
 }

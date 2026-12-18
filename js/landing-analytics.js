@@ -5,7 +5,7 @@ export function bindLandingAnalytics(doc,analytics) {
     const link=event.target?.closest?.("a[data-app-link]");
     if(!link)return;
     // Do not inspect or transmit arbitrary link URLs or DOM text.
-    if(link.getAttribute("href")!=="https://djgl.lol/wefix")return;
+    if(link.getAttribute("href")!=="/app")return;
     analytics.track("photo_tool_open_requested");
   }
   function onWaitlist(event) {

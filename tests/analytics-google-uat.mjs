@@ -45,8 +45,6 @@ await context.route("**/*",async route=>{
       return route.fulfill({headers:{"access-control-allow-origin":origin},contentType:"application/json",body:JSON.stringify({packs:[],costs:{}})});
     if(u.href==="https://djgl.lol/wefix/api/waitlist"&&req.method()==="POST")
       return route.fulfill({status:failWaitlist?503:200,headers:{"access-control-allow-origin":origin},contentType:"application/json",body:JSON.stringify({ok:!failWaitlist})});
-    if(u.href==="https://djgl.lol/wefix"&&req.isNavigationRequest())
-      return route.fulfill({contentType:"text/html",body:"<body>Incumbent fixture</body>"});
     const type=googleRequest(u.href,dest);
     if(type==="script"&&phase==="accepted"&&req.method()==="GET"&&req.resourceType()==="script"){
       const response=await route.fetch({maxRedirects:0,timeout:20000});
