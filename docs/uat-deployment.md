@@ -3,7 +3,7 @@
 - `main` push (normally a merged PR) → canonical CI → successful exact SHA → Deploy UAT on `145.225.86.36`.
 - Reviewed stable tag → existing **Deploy Production** manual dispatch → production environment (`145.225.71.20`). Tag push alone still does not deploy.
 - UAT uses the private `ghcr.io/maistudio-ltd/wefix-website-uat` package, full-SHA selector and digest. `v0.0.0` is an internal image/readiness version, not a Git tag. A superseded main SHA is skipped before deployment.
-- No changes to the production receiver installation, its workflow, or production secrets are needed for UAT. Do not copy production data or keys to UAT.
+- CI and UAT deployment use repository-local workflow logic and GitHub-hosted runners for now; the UAT workflow does not use shared RT or mAIstudio release actions. GitHub/Docker pinned third-party actions are retained for checkout/build/publish. No changes to the production receiver installation, its workflow, or production secrets are needed for UAT. Do not copy production data or keys to UAT.
 
 ## 1. Host enrollment (human operator)
 
@@ -70,7 +70,7 @@ sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 sudo awk '{print "145.225.86.36 " $1 " " $2}' /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
-Compare the two file hashes before installing; use the independently verified host key line as the GitHub known-hosts variable. The deployment account must not have Docker-group or other sudo rights. The `agent` account remains separate. Only reviewed root operators may upgrade the receiver; the UAT role file is root-owned and checked at every invocation. A deployment cannot install its own replacement receiver.
+Compare the two file hashes before installing; use the independently verified host key line as the GitHub known-hosts variable. The UAT workflow also checks the independently verified host fingerprint; coordinate any legitimate host-key rotation with a reviewed workflow update. The deployment account must not have Docker-group or other sudo rights. The `agent` account remains separate. Only reviewed root operators may upgrade the receiver; the UAT role file is root-owned and checked at every invocation. A deployment cannot install its own replacement receiver.
 
 ## 2. GitHub environment
 

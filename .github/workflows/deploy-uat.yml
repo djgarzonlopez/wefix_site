@@ -81,12 +81,24 @@ jobs:
           provenance: true
           sbom: true
       - id: image
-        uses: shtu84/rogueterrapin-ci-workflows/actions/verify-immutable-image@573f7f411fd64262e0fe952b7ed3a00d93364b1d
-        with:
-          image-tag: ghcr.io/maistudio-ltd/wefix-website-uat:${{ github.event.workflow_run.head_sha }}
-          expected-repository: ghcr.io/maistudio-ltd/wefix-website-uat
-          expected-revision: ${{ github.event.workflow_run.head_sha }}
-          expected-version: v0.0.0
+        name: Resolve and verify immutable UAT image
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -Eeuo pipefail
+          repo=ghcr.io/maistudio-ltd/wefix-website-uat
+          [[ "$SHA" =~ ^[a-f0-9]{40}$ ]]
+          ref="$repo:$SHA"
+          docker pull "$ref"
+          digests="$(docker image inspect "$ref" --format '{{range .RepoDigests}}{{println .}}{{end}}')"
+          mapfile -t matching < <(printf '%s\n' "$digests" | grep -F "$repo@" | sort -u)
+          test "${#matching[@]}" -eq 1
+          immutable="${matching[0]}"
+          [[ "$immutable" =~ ^ghcr\.io/maistudio-ltd/wefix-website-uat@sha256:[a-f0-9]{64}$ ]]
+          test "$(docker image inspect "$immutable" --format '{{index .Config.Labels "org.opencontainers.image.source"}}')" = "https://github.com/mAIstudio-ltd/wefix-website"
+          test "$(docker image inspect "$immutable" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$SHA"
+          test "$(docker image inspect "$immutable" --format '{{index .Config.Labels "org.opencontainers.image.version"}}')" = "v0.0.0"
+          printf 'immutable-image=%s\n' "$immutable" >> "$GITHUB_OUTPUT"
       - id: current
         name: Check whether CI source is still main
         env:
@@ -123,15 +135,6 @@ jobs:
         env:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
         run: test "$DEPLOY_HOST" = 145.225.86.36
-      - id: ssh
-        uses: shtu84/rogueterrapin-ci-workflows/actions/configure-pinned-ssh@ded44d5a8592653a42f2118a9a71028b250f9f13
-        with:
-          host: ${{ vars.DEPLOY_HOST }}
-          user: ${{ vars.DEPLOY_USER }}
-          port: ${{ vars.DEPLOY_PORT }}
-          private-key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
-          known-hosts: ${{ vars.DEPLOY_SSH_KNOWN_HOSTS }}
-          expected-user: wefix-deploy
       - name: Stream protected configuration and deploy exact digest
         shell: bash
         env:
@@ -141,8 +144,8 @@ jobs:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
           DEPLOY_USER: ${{ vars.DEPLOY_USER }}
           DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
-          IDENTITY_FILE: ${{ steps.ssh.outputs.identity-file }}
-          KNOWN_HOSTS_FILE: ${{ steps.ssh.outputs.known-hosts-file }}
+          DEPLOY_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_SSH_KNOWN_HOSTS }}
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ github.token }}
           GTM_CONTAINER_ID: ""
@@ -179,7 +182,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           umask 077
-          test -n "$DEPLOY_PORT"
+          test "$DEPLOY_PORT" = 22
           test "$DEPLOY_HOST" = 145.225.86.36
           # Never roll back UAT to an obsolete main commit when CI completes out of order.
           current="$(git ls-remote origin refs/heads/main | cut -f1)"
@@ -189,6 +192,21 @@ jobs:
             exit 0
           fi
           test "$DEPLOY_USER" = wefix-deploy
+          test -n "$DEPLOY_PRIVATE_KEY"
+          test -n "$DEPLOY_KNOWN_HOSTS"
+          ssh_dir="$(mktemp -d "$RUNNER_TEMP/wefix-uat-ssh.XXXXXX")"
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          IDENTITY_FILE="$ssh_dir/key"
+          KNOWN_HOSTS_FILE="$ssh_dir/known_hosts"
+          printf '%s\n' "$DEPLOY_PRIVATE_KEY" > "$IDENTITY_FILE"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$KNOWN_HOSTS_FILE"
+          unset DEPLOY_PRIVATE_KEY DEPLOY_KNOWN_HOSTS
+          chmod 600 "$IDENTITY_FILE" "$KNOWN_HOSTS_FILE"
+          ssh-keygen -y -P '' -f "$IDENTITY_FILE" >/dev/null
+          # Only the independently verified UAT host key is accepted.
+          test "$(awk 'NF {n++} END {print n+0}' "$KNOWN_HOSTS_FILE")" = 1
+          ssh-keygen -F "$DEPLOY_HOST" -f "$KNOWN_HOSTS_FILE" >/dev/null
+          test "$(ssh-keygen -lf "$KNOWN_HOSTS_FILE" | awk '{print $2}')" = "SHA256:qSR7x8zUEoiEz4vcHV+uznwkBlT2yAX8IkpXVWc5/9A"
           # Never print, upload, or put the secret payload into an argv string.
           # The host command is fixed; its root helper is enrolled separately.
           python3 -I deploy/website/release.py --emit-uat |
