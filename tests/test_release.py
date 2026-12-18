@@ -234,6 +234,17 @@ class ReleaseContract(unittest.TestCase):
         out = release.render_config(c, scope="uat")
         self.assertIn("MAI_LOGS_ENVIRONMENT=uat\n", out["website.env"])
         self.assertIn("CHATWOOT_API_ACCESS_TOKEN=\n", out["website.env"])
+        enabled = {**c, "CHATWOOT_API_ACCESS_TOKEN": fixture()["CHATWOOT_API_ACCESS_TOKEN"],
+                   "MAI_SUPPORT_CREDENTIAL_ADMISSION": fixture()["MAI_SUPPORT_CREDENTIAL_ADMISSION"]}
+        release.validate_config(enabled, scope="uat")
+        self.assertIn("CHATWOOT_API_ACCESS_TOKEN="+enabled["CHATWOOT_API_ACCESS_TOKEN"]+"\n", release.render_config(enabled, scope="uat")["website.env"])
+        for bad in ({"MAI_SUPPORT_CREDENTIAL_ADMISSION": ""}, {"CHATWOOT_API_ACCESS_TOKEN": ""},
+                    {"MAI_SUPPORT_CREDENTIAL_ADMISSION":"v2:"+"0"*64}, {"CHATWOOT_ACCOUNT_ID":"4"}, {"CHATWOOT_INBOX_ID":"8"}):
+            with self.assertRaises(release.Hold):
+                release.validate_config({**enabled, **bad}, scope="uat")
+        workflow = (ROOT/".github/workflows/deploy-uat.yml").read_text()
+        for key in ("CHATWOOT_API_ACCESS_TOKEN", "MAI_SUPPORT_CREDENTIAL_ADMISSION"):
+            self.assertIn(key+": ${{ secrets."+key+" }}", workflow)
         with self.assertRaises(release.Hold):
             release.validate_release(r)
         with self.assertRaises(release.Hold):
@@ -247,7 +258,7 @@ class ReleaseContract(unittest.TestCase):
                     {"BETTER_AUTH_URL":"https://wefix.pics"}):
             with self.assertRaises(release.Hold):
                 release.validate_config({**c, **bad}, scope="uat")
-        env = {**c, "RELEASE_TAG":r["tag"], "RELEASE_SHA":r["sha"], "WEFIX_IMAGE":r["image"],
+        env = {**enabled, "RELEASE_TAG":r["tag"], "RELEASE_SHA":r["sha"], "WEFIX_IMAGE":r["image"],
                "REGISTRY_USER":"github-actions[bot]", "REGISTRY_TOKEN":"x"*64}
         result = subprocess.run([sys.executable, "-I", str(ROOT/"deploy/website/release.py"), "--emit-uat"],
                                 cwd=ROOT, env=env, capture_output=True, check=True)

@@ -139,9 +139,11 @@ def validate_config(c, *, scope="production"):
     require(scope in ("production", "uat"), "Unknown deployment scope")
     is_uat = scope == "uat"
     require(isinstance(c, dict) and set(c) in (KEYS, KEYS - {"GTM_CONTAINER_ID"}), "Unexpected runtime key inventory")
+    # Old UAT configurations with both support fields empty remain valid for rollback.
+    # Any enabled configuration must pass exactly the same credential admission as production.
+    support_disabled = is_uat and c["CHATWOOT_API_ACCESS_TOKEN"] == "" and c["MAI_SUPPORT_CREDENTIAL_ADMISSION"] == ""
     for key in sorted(KEYS):
-        if is_uat and key in ("CHATWOOT_API_ACCESS_TOKEN", "MAI_SUPPORT_CREDENTIAL_ADMISSION"):
-            require(c[key] == "", "Authenticated support is disabled in UAT")
+        if support_disabled and key in ("CHATWOOT_API_ACCESS_TOKEN", "MAI_SUPPORT_CREDENTIAL_ADMISSION"):
             continue
         if key == "GTM_CONTAINER_ID":
             require(not is_uat or not c.get(key), "Production analytics is disabled in UAT")
@@ -171,7 +173,7 @@ def validate_config(c, *, scope="production"):
     require(matches(r"[A-Za-z0-9_-]+\.apps\.googleusercontent\.com", c["GOOGLE_CLIENT_ID"]), "Invalid Google client ID")
     for key, minimum in (("BETTER_AUTH_SECRET", 48), ("POSTGRES_PASSWORD", 32),
                          ("GOOGLE_CLIENT_SECRET", 16), ("CHATWOOT_API_ACCESS_TOKEN", 16)):
-        if is_uat and key == "CHATWOOT_API_ACCESS_TOKEN":
+        if support_disabled and key == "CHATWOOT_API_ACCESS_TOKEN":
             continue
         require(len(c[key]) >= minimum and len(c[key]) <= 512, "Invalid secret length: " + key)
     for key in ("MAI_METRICS_TOKEN", "MAI_LOGS_TOKEN"):
@@ -179,7 +181,7 @@ def validate_config(c, *, scope="production"):
     for key in ("MAI_GRAFANA_METRICS_TOKEN", "MAI_GRAFANA_LOGS_TOKEN"):
         require(matches(r"glc_[A-Za-z0-9_+/=-]{32,4092}", c[key]), "Invalid Grafana write token: " + key)
     require(len({c[k] for k in SECRETS}) == len(SECRETS), "Runtime credentials must be independent")
-    if not is_uat:
+    if not support_disabled:
         require(hmac.compare_digest(c["MAI_SUPPORT_CREDENTIAL_ADMISSION"], admission(c["CHATWOOT_API_ACCESS_TOKEN"])),
                 "Chatwoot admission does not match the WeFix credential")
     require(matches(r"https://prometheus-[a-z0-9](?:[a-z0-9-]{0,50}[a-z0-9])?\.grafana\.net/api/prom/push", c["MAI_REMOTE_WRITE_URL"]),

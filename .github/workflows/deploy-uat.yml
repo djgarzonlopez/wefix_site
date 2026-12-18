@@ -165,8 +165,8 @@ jobs:
           CHATWOOT_HELP_CENTRE_PORTAL_SLUG: wefix
           CHATWOOT_ACCOUNT_ID: "5"
           CHATWOOT_INBOX_ID: "9"
-          CHATWOOT_API_ACCESS_TOKEN: ""
-          MAI_SUPPORT_CREDENTIAL_ADMISSION: ""
+          CHATWOOT_API_ACCESS_TOKEN: ${{ secrets.CHATWOOT_API_ACCESS_TOKEN }}
+          MAI_SUPPORT_CREDENTIAL_ADMISSION: ${{ secrets.MAI_SUPPORT_CREDENTIAL_ADMISSION }}
           MAI_METRICS_TOKEN: ${{ secrets.MAI_METRICS_TOKEN }}
           MAI_LOGS_TOKEN: ${{ secrets.MAI_LOGS_TOKEN }}
           MAI_OBSERVABILITY_HOST: wefix-uat
@@ -194,6 +194,8 @@ jobs:
           test "$DEPLOY_USER" = wefix-deploy
           test -n "$DEPLOY_PRIVATE_KEY"
           test -n "$DEPLOY_KNOWN_HOSTS"
+          test -n "$CHATWOOT_API_ACCESS_TOKEN"
+          test -n "$MAI_SUPPORT_CREDENTIAL_ADMISSION"
           ssh_dir="$(mktemp -d "$RUNNER_TEMP/wefix-uat-ssh.XXXXXX")"
           trap 'rm -rf -- "$ssh_dir"' EXIT
           IDENTITY_FILE="$ssh_dir/key"
