@@ -160,7 +160,8 @@ try {
     assert.deepEqual(errors,[]);
     assert.deepEqual(blocked,[]);
     assert.deepEqual(assetErrors,[]);
-    await page.getByRole("link",{name:"My Tickets",exact:true}).first().click();
+    assert.equal(await page.getByRole("link",{name:"My Tickets",exact:true}).count(),0);
+    await page.goto(base+"/help/conversations");
     await page.waitForURL("**/sign-in?next=tickets");
     assert(await page.getByRole("button",{name:"Continue with Google"}).isVisible());
     assert(await page.getByText("Continue securely with your Google account to view and manage your support tickets.",{exact:true}).isVisible());

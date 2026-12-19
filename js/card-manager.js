@@ -39,13 +39,17 @@ export function mountCardManager(doc,win){
     const b=doc.createElement("button");b.type="button";b.className="btn ghost";b.textContent=label;b.onclick=fn;return b;
   }
   function masked(card){return card.brand.replaceAll("_"," ").toUpperCase()+" •••• "+card.last4;}
+  function brand(node,card){
+    node.dataset.brand=card.brand;
+    node.textContent=({visa:"VISA",mastercard:"Mastercard",amex:"AMEX",discover:"Discover",jcb:"JCB",diners:"Diners Club",unionpay:"UnionPay"})[card.brand]||"Card";
+  }
   function render(data){
     loaded=validateCards(data);
     list.replaceChildren(...loaded.map(card=>{
       const li=doc.createElement("li"),info=doc.createElement("div"),name=doc.createElement("strong"),expiry=doc.createElement("p"),actions=doc.createElement("div");
       name.textContent=masked(card)+(card.isDefault?" — Default":"");expiry.className="small";
       expiry.textContent="Expires "+String(card.expMonth).padStart(2,"0")+"/"+card.expYear;
-      info.append(name,expiry);actions.className="wefix-card-actions";
+      const mark=doc.createElement("span");mark.className="wefix-card-brand";brand(mark,card);mark.setAttribute("aria-hidden","true");info.className="wefix-card-identity";const details=doc.createElement("div");details.append(name,expiry);info.append(mark,details);actions.className="wefix-card-actions";
       if(!card.isDefault&&Date.UTC(card.expYear,card.expMonth,1)>Date.now())actions.append(button("Make default",()=>change({id:card.id,operation:"default"})));
       actions.append(button("Edit",()=>edit(card)),button("Remove",()=>{
         if(!busy&&win.confirm("Remove "+masked(card)+" from WeFix?"))change({id:card.id,operation:"remove"});
@@ -96,8 +100,12 @@ export function mountCardManager(doc,win){
   };
   function edit(card){
     if(busy||!setupForm.hidden||!editForm.hidden)return;
-    editing=card.id;$("card-edit-label").textContent=masked(card);
-    $("card-exp-month").value=card.expMonth;$("card-exp-year").value=card.expYear;
+    editing=card.id;$("card-edit-label").textContent=masked(card);brand($("card-edit-brand"),card);
+    const month=$("card-exp-month"),year=$("card-exp-year");
+    const option=(value,label)=>{const o=doc.createElement("option");o.value=value;o.textContent=label;return o;};
+    month.replaceChildren(...Array.from({length:12},(_,i)=>option(i+1,new Intl.DateTimeFormat(undefined,{month:"long",timeZone:"UTC"}).format(new Date(Date.UTC(2020,i,1)))+" ("+String(i+1).padStart(2,"0")+")")));
+    const current=new Date().getFullYear(),years=[...new Set([card.expYear,...Array.from({length:21},(_,i)=>current+i)])].sort((a,b)=>a-b);
+    year.replaceChildren(...years.map(y=>option(y,String(y))));month.value=card.expMonth;year.value=card.expYear;
     editForm.hidden=false;status.textContent="";setBusy(false);
   }
   $("cancel-card-edit").onclick=()=>{if(!busy){closeEdit();setBusy(false);}};

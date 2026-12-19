@@ -83,7 +83,7 @@ function renderStatus(p,fromPoll=false){
   ready=true;returnUnverified=false;lastState=p.state;
   closeElement();$("packages").hidden=true;$("retry").hidden=true;$("cancel-checkout").hidden=true;$("buy-more").hidden=true;
   $("check-status").hidden=true;
-  if(p.state==="fulfilled"){clearAttempt();$("buy-more").hidden=false;say("Payment verified. Your credits have been added.");globalThis.dispatchEvent?.(new Event("wefix:credits-changed"));}
+  if(p.state==="fulfilled"){showPackages("Payment verified. Your credits have been added.");globalThis.dispatchEvent?.(new Event("wefix:credits-changed"));}
   else if(p.state==="paid"){confirmed=true;say("Payment verified. Your credits are being added.");if(!fromPoll)poller.start(p.id);}
   else if(p.state==="review"){poller.stop();confirmed=true;say("Your payment requires review. Do not pay again.");}
   else if(p.state==="expired")showPackages("This checkout closed without payment. You can choose another package.");

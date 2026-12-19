@@ -93,7 +93,7 @@ test("paid checkout completes automatically using only local read-only status",a
     await until(()=>timers.size===1);
     assert.equal(get("packages").hidden,true);
     await advance();assert.equal(timers.size,1);
-    await advance();await until(()=>!get("buy-more").hidden);
+    await advance();await until(()=>!get("packages").hidden);
     assert.equal(timers.size,0);assert.equal(storage.has(key),false);
     assert.match(get("billing-status").textContent,/credits have been added/);
     assert.deepEqual(events,["wefix:credits-changed"]);
@@ -101,7 +101,6 @@ test("paid checkout completes automatically using only local read-only status",a
     assert.equal(polls.length,2);
     assert.ok(polls.every(c=>!c.options.method));
     assert.ok(!calls.some(c=>c.path.endsWith("/checkout")));
-    get("buy-more").onclick();
     assert.equal(get("packages").hidden,false);
     assert.equal(timers.size,0);
   });
@@ -174,7 +173,7 @@ test("unverified return with no known purchase or a stale stored reference never
 });
 test("successful verified return renders fulfilled state without another provider reconciliation",async()=>{
   await browser({returnQuery:"?session_id=cs_test_fixture",returnResult:{...pending,state:"fulfilled"},storageBlocked:true},async({get,until,calls})=>{
-    await until(()=>!get("buy-more").hidden);
+    await until(()=>!get("packages").hidden);
     assert.match(get("billing-status").textContent,/credits have been added/);
     assert.deepEqual(calls.map(c=>c.path),["/api/billing/packages","/api/billing/return"]);
   });

@@ -12,7 +12,7 @@ document.addEventListener("click",async event=>{
   try{
     const response=await fetch(signout?"/api/auth/sign-out":"/api/auth/sign-in/social",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify(signout?{}:{provider:"google",callbackURL,errorCallbackURL})});
     if(!response.ok)throw new Error();
-    if(signout){location.assign("/help");return;}
+    if(signout){location.assign("/");return;}
     const data=await response.json(),target=new URL(data.url);
     if(target.origin!=="https://accounts.google.com")throw new Error();
     location.assign(target.href);

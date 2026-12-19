@@ -5,7 +5,7 @@ const id="a82d84b4-9a65-4e78-b055-315b7ba5e218",older="550e8400-e29b-41d4-a716-4
 const item=(id,credits)=>({id,date:"2026-12-19T00:00:00.000Z",credits,kind:"purchase"});
 function fixture(responses){
   const events=new Map(),nodes=new Map(),calls=[];
-  function node(){return {hidden:true,children:[],_text:"",get textContent(){return this._text;},set textContent(v){this._text=v;this.children=[];},append(el){this.children.push(el);},addEventListener(name,fn){this[name]=fn;}};}
+  function node(){return {hidden:true,children:[],_text:"",get textContent(){return this._text;},set textContent(v){this._text=v;this.children=[];},append(el){this.children.push(el);},setAttribute(){},get onclick(){return this.click;},set onclick(fn){this.click=fn;},addEventListener(name,fn){this[name]=fn;}};}
   const get=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);};
   const doc={getElementById:get,createElement:node,visibilityState:"visible",addEventListener:(name,fn)=>events.set(name,fn)};
   const win={addEventListener:(name,fn)=>events.set(name,fn)};
@@ -19,9 +19,9 @@ test("credit history shows purchases from actual receipts and pages, then refres
   const rows=f.get("credit-history-rows"),more=f.get("credit-history-more");
   await until(()=>rows.children.length===1);
   assert.deepEqual(rows.children[0].children.slice(1).map(c=>c.textContent),["Credits purchased","+20"]);
-  assert(!more.hidden);more.click();await until(()=>rows.children.length===2);
-  assert.equal(f.calls[1],"/api/billing/credit-history?cursor="+id);
-  assert(more.hidden);f.events.get("wefix:credits-changed")();
+  const nav=f.get("credit-pagination");assert(!nav.hidden);nav.children.at(-1).click();await until(()=>rows.children[0]?.children[2]?.textContent==="+100");
+  assert.equal(f.calls[1],"/api/billing/credit-history?pageSize=10&cursor="+id);
+  assert(more.hidden);assert(!nav.hidden);f.events.get("wefix:credits-changed")();
   await until(()=>f.get("credit-history-status").textContent==="No credit changes yet.");
   assert.equal(rows.children.length,0);
 });
