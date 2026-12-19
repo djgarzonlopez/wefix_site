@@ -42,8 +42,6 @@
 .wefix-portal-shell .site-footer a { color:#fff; }
 .wefix-panel-heading { display:flex; justify-content:space-between; align-items:center; gap:1rem; margin-bottom:.5rem; }
 .wefix-panel-heading h2,.wefix-panel-heading .btn { margin:0; }
-.wefix-delete-account { margin-top:1.5rem; border-top:1px solid var(--line,#dfe1ea); padding-top:1rem; }
-.wefix-delete-account h3 { margin:.25rem 0; }
 #credit-history-table { width:100%; }
 #credit-history-table td:last-child { color:#087667; text-align:right; font-weight:600; }
 #package-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:.85rem; }
