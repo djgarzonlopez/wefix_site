@@ -11,12 +11,9 @@ test("account nav matches the native portal with navigable photos, account, cred
   assert.match(header,/data-app-nav="help" href="\/help"/);
   assert.doesNotMatch(header,/data-signout/);
 });
-test("deletion request prefill is a normal support form and cannot perform erasure",()=>{
-  const html=newTicketForm(undefined,"",{privacy_or_security:"Privacy and security"},"",true);
-  assert.match(html,/action="\/help\/conversations\/new"/);
-  assert.match(html,/name="subject"[^>]+value="Request account deletion"/);
-  assert.match(html,/value="privacy_or_security" selected/);
-  assert.match(html,/Send ticket/);
+test("ticket form does not include an account deletion request flow",()=>{
+  const html=newTicketForm(undefined,"",{privacy_or_security:"Privacy and security"},"");
+  assert.doesNotMatch(html,/Request account deletion|intent=delete-account|value="privacy_or_security" selected/);
 });
 test("every served page template supplies the WeFix favicon",()=>{
   for(const p of ["index.html","privacy.html","cookies.html","terms.html","acceptable-use.html","404.html","server/email-confirm.html","server/checkout.html","server/purchase-history.html","server/photo-tool.html"]){
