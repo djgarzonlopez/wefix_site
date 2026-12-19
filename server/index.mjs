@@ -48,7 +48,17 @@ app.use((req,res,next)=>{
   res.set("X-Request-ID",requestId);
   const analytics=analyticsPage({production:isProduction,path:req.path,search:req.originalUrl.includes("?")?"?":""},req.headers.cookie);
   res.locals.analytics=analytics;
-  if(analytics.preferences)res.set("Cache-Control","private, no-store");
+  if(analytics.preferences){
+    res.set("Cache-Control","private, no-store");
+    // Server-rendered pages get the same consent controls as the static pages.
+    const send=res.send.bind(res);
+    res.send=body=>{
+      const type=res.get("Content-Type");
+      if(typeof body==="string"&&(!type||type.includes("html"))&&body.includes("</body>")&&!body.includes('id="analytics-consent"'))
+        body=renderAnalytics(body,analytics);
+      return send(body);
+    };
+  }
   // Native support form POSTs need a real Origin header; no-referrer makes it null.
   // same-origin keeps cross-origin referrers suppressed without weakening CSRF checks.
   res.set({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":group==="support"?"same-origin":"no-referrer","Permissions-Policy":"camera=(), microphone=(), geolocation=()",
@@ -289,11 +299,10 @@ app.get("/sitemap.xml",async(_req,res)=>{
   try{help=await getHelp();}catch(err){if(!(err instanceof Unavailable))throw err;}
   res.type("application/xml").set("Cache-Control","public, max-age=3600").send(sitemapXml(help,indexedLegalPages));
 });
-for(const file of ["terms.html","acceptable-use.html"])app.get("/"+file,(_req,res)=>{legalRobots(res,file);res.sendFile(path.join(root,file));});
 app.get("/404.html",(_req,res)=>res.sendFile(path.join(root,"404.html")));
-app.get(["/","/index.html","/privacy.html","/cookies.html"],async(req,res)=>{
+app.get(["/","/index.html","/privacy.html","/cookies.html","/terms.html","/acceptable-use.html"],async(req,res)=>{
   const page=res.locals.analytics;
-  const file=req.path==="/cookies.html"?"cookies.html":req.path==="/privacy.html"?"privacy.html":"index.html";
+  const file=req.path==="/index.html"||req.path==="/"?"index.html":req.path.slice(1);
   legalRobots(res,file);
   if(!page.preferences)return res.sendFile(path.join(root,file));
   const html=await readFile(path.join(root,file),"utf8");

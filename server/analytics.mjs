@@ -10,11 +10,25 @@ export function containerId(value = process.env.GTM_CONTAINER_ID) {
 export function productionContainerId(value=process.env.GTM_CONTAINER_ID) {
   return containerId(value)===productionContainer?productionContainer:"";
 }
-// Explicitly allow only the production landing page. Never expose support,
-// auth, billing, photo IDs or URL query parameters to a tag container.
+// UAT (FIX-19) opens the consent gate for testing with a separate test
+// container. It must never send UAT traffic to the production container.
+export function uatAnalytics(env=process.env) {
+  return env.MAI_LOGS_ENVIRONMENT==="uat"&&(env.RELEASE_TAG||"v0.0.0")==="v0.0.0";
+}
+export function uatContainerId(value=process.env.GTM_CONTAINER_ID) {
+  const id=containerId(value);
+  return id&&id!==productionContainer?id:"";
+}
+// Tags may load only on public marketing and Help Centre pages. Never expose
+// support tickets, auth, billing, the photo tool, photo IDs or URL query
+// parameters to a tag container.
+const helpPage=/^\/help\/(?:categories|articles)\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export function trackedPath(path) {
+  return ["/","/index.html","/help"].includes(path)||helpPage.test(path);
+}
 export function analyticsConfig({approved=analyticsPolicyApproved, production=false, path="/", search="", id=productionContainerId()}={}) {
   const valid=containerId(id);
-  return Object.freeze({containerId: approved && production && !search && ["/","/index.html"].includes(path) ? valid : ""});
+  return Object.freeze({containerId: approved && production && !search && trackedPath(path) ? valid : ""});
 }
 
 export const consentCookie = "__Host-wefix_analytics_v1";
@@ -24,15 +38,21 @@ export function consentChoice(header="") {
   const choice=values[0].slice(consentCookie.length+1);
   return ["accepted","rejected"].includes(choice)?choice:"";
 }
+const legalPaths=["/privacy.html","/cookies.html","/terms.html","/acceptable-use.html"];
 export function analyticsPage(options={},cookieHeader="") {
-  const config=analyticsConfig(options);
-  const {approved=analyticsPolicyApproved,production=false,path="/",search="",id=productionContainerId()}=options;
-  // Legal pages are preference-management surfaces, never tracking surfaces.
-  const preferences=Boolean(config.containerId||(
-    approved&&production&&["/privacy.html","/cookies.html"].includes(path)&&!search&&containerId(id)
-  ));
+  const uat=options.uat??uatAnalytics();
+  const opts=uat?{...options,approved:true,id:options.id??uatContainerId()}:options;
+  const config=analyticsConfig(opts);
+  const {approved=analyticsPolicyApproved,production=false,id=productionContainerId()}=opts;
+  // Public pages (tracked pages and legal policies) carry the preference
+  // controls; only trackedPath pages can load tags. Private, signed-in and
+  // query pages never do. UAT shows the banner without a container so the
+  // consent journey can be tested before a test container is admitted.
+  const {path="/",search=""}=opts;
+  const preferences=Boolean(approved&&production&&!search&&(trackedPath(path)||legalPaths.includes(path))&&(containerId(id)||uat));
   const choice=preferences?consentChoice(cookieHeader):"";
-  return Object.freeze({containerId:config.containerId,preferences,choice,load:Boolean(config.containerId&&choice==="accepted")});
+  return Object.freeze({containerId:config.containerId,preferences,choice,load:Boolean(config.containerId&&choice==="accepted"),
+    host:uat?"uat.wefix.pics":"wefix.pics"});
 }
 export function analyticsCsp(page) {
   // Advertising, preview tools, arbitrary origins and unsafe-eval remain blocked.
@@ -47,7 +67,7 @@ export function renderAnalytics(html,page) {
   const id=containerId(page.containerId);
   const expanded=page.choice?"false":"true";
   const markup='<link rel="stylesheet" href="/css/analytics-consent.css">'+
-    '<aside id="analytics-consent" class="analytics-consent" aria-label="Analytics preferences" data-container="'+id+'" data-load="'+(page.load?"yes":"no")+'">'+
+    '<aside id="analytics-consent" class="analytics-consent" aria-label="Analytics preferences" data-container="'+id+'" data-load="'+(page.load?"yes":"no")+'" data-host="'+(page.host==="uat.wefix.pics"?"uat.wefix.pics":"wefix.pics")+'">'+
     '<button type="button" class="analytics-settings" aria-expanded="'+expanded+'" aria-controls="analytics-options">Cookie settings</button>'+
     '<section id="analytics-options"'+(page.choice?' hidden':'')+'><h2>Analytics cookies</h2>'+
     '<p>Optional analytics helps us understand how WeFix is used. We use Google Analytics for this purpose. You can accept or reject analytics and change your choice at any time. Essential website functions remain available.</p>'+
