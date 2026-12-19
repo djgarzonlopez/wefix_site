@@ -32,7 +32,7 @@ test("native preview allows local selection only and links to billing",()=>{
   assert.match(html,/Your photo library is not connected yet/);
   assert.match(html,/<div class="wefix-panel-heading"><h2>Payment methods<\/h2><button[^>]+id="manage-cards"/);
   assert.match(html,/id="credit-history-table"/);
-  assert.match(html,/href="\/help\/conversations\/new\?intent=delete-account">Request account deletion/);
+  assert.doesNotMatch(html,/intent=delete-account|Request account deletion|wefix-delete-account/);
   assert.match(html,/id="account-credits"/);
   assert.match(html,/Payment methods/);
   assert.match(html,/href="\/billing\/checkout"/);
