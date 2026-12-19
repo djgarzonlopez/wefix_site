@@ -29,7 +29,12 @@ Use the actual GA4 web stream measurement ID. Verify it belongs to WeFix.
    Require additional analytics_storage consent. Fire on the custom event,
    once per event. Under tag sequencing use the Google tag as setup and stop
    the event tag if setup fails.
-6. Create a native **Tag Template** named WF - Consent. Under Fields add a
+6. The website itself queues a denied default and then grants only
+   analytics_storage, and only when the consent cookie reads accepted at load
+   (GTM never loads otherwise). Every measurement tag must still require
+   additional analytics_storage consent. The template below is optional
+   defence in depth.
+   Create a native **Tag Template** named WF - Consent. Under Fields add a
    text input named mode; enter either initialize or withdraw in each tag
    instance. Paste the entire reviewed deploy/analytics/consent-template.js
    source into Code. Under Permissions allow reading only the literal

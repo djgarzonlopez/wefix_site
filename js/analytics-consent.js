@@ -45,7 +45,10 @@ export function startContainer({win,doc,id,load,host="wefix.pics"}) {
   win.dataLayer=win.dataLayer||[];
   function gtag(){win.dataLayer.push(arguments);}
   gtag("consent","default",consentState(false));
-  // Only the reviewed native GTM Consent Initialization tag can grant\n  // analytics_storage from the current cookie; never queue a stale grant.
+  // The cookie was read as "accepted" just above, so grant analytics_storage
+  // before GTM starts. Ad signals stay denied. Tags in GTM must still be set
+  // to require analytics_storage so they never fire without this grant.
+  gtag("consent","update",consentState(true));
   win.dataLayer.push({"gtm.start":Date.now(),event:"gtm.js"});
   // Configure GTM to use these explicit values, not the browser URL/referrer.
   win.dataLayer.push({event:"wefix_page_view",page_location:pageLocation(win.location,host),page_referrer:""});
