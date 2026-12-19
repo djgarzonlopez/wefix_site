@@ -16,6 +16,7 @@ import {validSupportReference,ticketPath,ticketSignInPath,ticketMessage} from ".
 import {Unavailable,NotFound,validId,slugOK} from "./provider.mjs";
 import {esc,page,signIn,contactNote,publicHelpPage,photoToolPreview,supportForm as renderSupportForm,newTicketForm} from "./ui.mjs";
 import {Telemetry,authorized,logsConfigured} from "./telemetry.mjs";
+import {isIndexableOrigin,isDraftLegalHtml,robotsTxt,sitemapXml,headMeta,breadcrumbs,articleLd} from "./seo.mjs";
 import {websiteBilling,registerBillingPreview} from "./billing-preview.mjs";
 import {billingWorker} from "./billing-worker.mjs";
 import {stripeClient} from "./stripe.mjs";
@@ -26,6 +27,15 @@ await provider.account();
 for(const pkg of billing.config.packages)await provider.price(pkg);
 const worker=billingWorker({...billing,onError:()=>console.error(JSON.stringify({event:"billing_worker_error"}))});
 const root=fileURLToPath(new URL("../",import.meta.url));
+// Only the canonical production origin is indexable; other hosts are noindex.
+const indexable=isIndexableOrigin(origin);
+const HELP_DESCRIPTION="Answers about upscaling and restoring photos with WeFix: uploads, results, credits, payments and your account.";
+// Legal pages stay noindex and out of the sitemap while they carry the draft banner.
+const LEGAL_PAGES=["privacy.html","terms.html","cookies.html","acceptable-use.html"];
+const draftLegal=new Set();
+for(const file of LEGAL_PAGES)if(isDraftLegalHtml(await readFile(path.join(root,file),"utf8")))draftLegal.add(file);
+const indexedLegalPages=LEGAL_PAGES.filter(file=>!draftLegal.has(file)).map(file=>"/"+file);
+const legalRobots=(res,file)=>{if(draftLegal.has(file))res.set("X-Robots-Tag","noindex, follow");};
 const app=express();app.disable("x-powered-by");
 app.set("trust proxy",false);
 const authHandler=toNodeHandler(auth);
@@ -43,6 +53,7 @@ app.use((req,res,next)=>{
   // same-origin keeps cross-origin referrers suppressed without weakening CSRF checks.
   res.set({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":group==="support"?"same-origin":"no-referrer","Permissions-Policy":"camera=(), microphone=(), geolocation=()",
     "Content-Security-Policy":websiteCsp(req.path,analytics)});
+  if(!indexable)res.set("X-Robots-Tag","noindex, nofollow");
   res.on("finish",()=>{
     if(req.path==="/metrics"||req.path.startsWith("/metrics/")||req.path==="/healthz"||req.path==="/readyz"||req.path.startsWith("/health/"))return;
     const line=telemetry.observe(group,res.statusCode,performance.now()-started,logsConfigured(),requestId);
@@ -122,12 +133,12 @@ async function mutate(req,kind,fn) {
 const hidden=u=>'<input type="hidden" name="csrf" value="'+csrf(u)+'"><input type="hidden" name="nonce" value="'+nonce()+'">';
 const ticketPage=(title,body)=>page(title,body+contactNote(),{privatePage:true,signedIn:true});
 // Anonymous Help Centre remains available even if session verification fails.
-async function sendHelp(req,res,title,body){
+async function sendHelp(req,res,title,body,meta={}){
   res.set("Cache-Control","private, no-store");
   res.vary("Cookie");
   let signedIn=false;
   try{signedIn=Boolean(await identity(req));}catch{/* Fail closed for support links. */}
-  res.send(publicHelpPage(title,body,signedIn));
+  res.send(publicHelpPage(title,body,signedIn,headMeta({title:title+" | WeFix",indexable,...meta})));
 }
 const supportForm=(action,u,body)=>renderSupportForm(action,hidden(u),body);
 const articleCard=a=>'<article class="app-panel"><h3><a href="/help/articles/'+esc(a.slug)+'">'+esc(a.title)+'</a></h3><p>'+esc(a.description)+'</p></article>';
@@ -154,27 +165,34 @@ app.get("/help",async(req,res)=>{
   // No-store for user-entered queries. The browser enhancement searches the
   // existing public cards locally; without JS the GET form still works.
   if(active)noStore(res);
-  await sendHelp(req,res,"Help Centre",'<h1>How can we help?</h1>'+content);
+  await sendHelp(req,res,"Help Centre",'<h1>How can we help?</h1>'+content,active?{description:HELP_DESCRIPTION}:
+    {description:HELP_DESCRIPTION,canonical:"/help",jsonLd:[breadcrumbs([["Home","/"],["Help Centre","/help"]])]});
 });
 app.get("/help/guides/:context",async(req,res)=>{
   const context=req.params.context;
   if(!Object.hasOwn(guides,context))throw new NotFound();
   const data=await getHelp(),guide=guides[context],articles=guideArticles(data,context);
   await sendHelp(req,res,guide.title,'<p><a href="/help">All topics</a></p><h1>'+esc(guide.title)+'</h1>'+
-    (articles.length?'<h2>Suggested articles</h2><div class="help-grid">'+articles.map(articleCard).join("")+'</div>':'<p role="status">There are no published guides for this topic yet.</p><p><a href="/help">Browse all articles</a></p>'));
+    (articles.length?'<h2>Suggested articles</h2><div class="help-grid">'+articles.map(articleCard).join("")+'</div>':'<p role="status">There are no published guides for this topic yet.</p><p><a href="/help">Browse all articles</a></p>'),
+    {description:HELP_DESCRIPTION});
 });
 app.get("/help/categories/:slug",async(req,res)=>{
   if(!slugOK(req.params.slug))throw new NotFound();
   const data=await getHelp(),c=data.categories.find(c=>c.slug===req.params.slug);
   if(!c)throw new NotFound();
-  await sendHelp(req,res,c.name,'<p><a href="/help">All categories</a></p><h1>'+esc(c.name)+'</h1><p>'+esc(c.description)+'</p>'+data.articles.filter(a=>a.category===c.slug).map(articleCard).join(""));
+  await sendHelp(req,res,c.name,'<p><a href="/help">All categories</a></p><h1>'+esc(c.name)+'</h1><p>'+esc(c.description)+'</p>'+data.articles.filter(a=>a.category===c.slug).map(articleCard).join(""),
+    {description:c.description||HELP_DESCRIPTION,canonical:"/help/categories/"+c.slug,
+      jsonLd:[breadcrumbs([["Home","/"],["Help Centre","/help"],[c.name,"/help/categories/"+c.slug]])]});
 });
 app.get("/help/articles/:slug",async(req,res)=>{
   if(!slugOK(req.params.slug))throw new NotFound();
   const data=await getHelp(),a=data.articles.find(a=>a.slug===req.params.slug);
   if(!a)throw new NotFound();
   const related=relatedArticles(data,a);
-  await sendHelp(req,res,a.title,'<p><a href="/help/categories/'+esc(a.category)+'">Back to category</a></p><article class="article"><h1>'+esc(a.title)+'</h1>'+markdown(a.content)+'</article>'+(related.length?'<section class="app-panel"><h2>Related articles</h2>'+articleLinks(related)+'</section>':''));
+  const category=data.categories.find(c=>c.slug===a.category);
+  await sendHelp(req,res,a.title,'<p><a href="/help/categories/'+esc(a.category)+'">Back to category</a></p><article class="article"><h1>'+esc(a.title)+'</h1>'+markdown(a.content)+'</article>'+(related.length?'<section class="app-panel"><h2>Related articles</h2>'+articleLinks(related)+'</section>':''),
+    {description:a.description||HELP_DESCRIPTION,canonical:"/help/articles/"+a.slug,jsonLd:[articleLd(a),
+      breadcrumbs([["Home","/"],["Help Centre","/help"],...(category?[[category.name,"/help/categories/"+category.slug]]:[]),[a.title,"/help/articles/"+a.slug]])]});
 });
 app.get("/help/conversations",user,async(req,res)=>{
   const records=await readSupport(req,()=>new SupportClient().list(req.user));
@@ -265,10 +283,18 @@ app.post("/metrics/events",(req,res)=>{
   res.type("application/json").send(telemetry.drain());
 });
 for(const p of ["/assets","/css","/js"]) app.use(p,express.static(path.join(root,p.slice(1)),{dotfiles:"deny",index:false,redirect:false}));
-for(const file of ["terms.html","acceptable-use.html","robots.txt","sitemap.xml","404.html"])app.get("/"+file,(_req,res)=>res.sendFile(path.join(root,file)));
+app.get("/robots.txt",(_req,res)=>res.type("text/plain").set("Cache-Control","public, max-age=3600").send(robotsTxt(indexable)));
+app.get("/sitemap.xml",async(_req,res)=>{
+  let help=null;
+  try{help=await getHelp();}catch(err){if(!(err instanceof Unavailable))throw err;}
+  res.type("application/xml").set("Cache-Control","public, max-age=3600").send(sitemapXml(help,indexedLegalPages));
+});
+for(const file of ["terms.html","acceptable-use.html"])app.get("/"+file,(_req,res)=>{legalRobots(res,file);res.sendFile(path.join(root,file));});
+app.get("/404.html",(_req,res)=>res.sendFile(path.join(root,"404.html")));
 app.get(["/","/index.html","/privacy.html","/cookies.html"],async(req,res)=>{
   const page=res.locals.analytics;
   const file=req.path==="/cookies.html"?"cookies.html":req.path==="/privacy.html"?"privacy.html":"index.html";
+  legalRobots(res,file);
   if(!page.preferences)return res.sendFile(path.join(root,file));
   const html=await readFile(path.join(root,file),"utf8");
   return res.type("html").send(renderAnalytics(html,page));
