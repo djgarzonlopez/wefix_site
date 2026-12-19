@@ -117,6 +117,12 @@ test("PostgreSQL purchase lifecycle, concurrent checkout and exactly-once sandbo
     assert.equal((await svc.status(q.id,user)).state,"fulfilled");
     assert.deepEqual(await svc.creditBalance(user),{mode:"test",credits:10});
     assert.deepEqual(await svc.creditBalance(other),{mode:"test",credits:0});
+    const creditHistory=await svc.creditHistory(user);
+    assert.deepEqual(creditHistory,{mode:"test",available:true,items:[{id:q.id,date:creditHistory.items[0].date,credits:10,kind:"purchase"}],nextCursor:null});
+    assert.deepEqual((await svc.creditHistory(other)).items,[]);
+    assert.deepEqual((await svc.creditHistory({...user,subject:"different-subject"})).items,[]);
+    await assert.rejects(svc.creditHistory(other,q.id),{status:404});
+    assert.deepEqual((await svc.creditHistory(user,q.id)).items,[]);
     assert.deepEqual(await svc.creditBalance({...user,subject:"different-subject"}),{mode:"test",credits:0});
     assert.equal(await count("wefix_sandbox_credit_receipts"),1);
     assert.equal((await pool.query("SELECT credits FROM wefix_sandbox_credit_receipts")).rows[0].credits,10);
