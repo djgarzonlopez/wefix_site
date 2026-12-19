@@ -182,7 +182,7 @@ app.get("/help/conversations",user,async(req,res)=>{
 });
 app.get("/help/conversations/new",user,(req,res)=>{
   if(!admitted())throw new Unavailable();
-  res.send(ticketPage("New ticket",'<h1>Contact support</h1><p>Do not include passwords, payment details or sensitive photos.</p>'+newTicketForm(req.query.reference,hidden(req.user),topics,ticketSuggestions(cachedHelp(),topics),req.query.intent==="delete-account")));
+  res.send(ticketPage("New ticket",'<h1>Contact support</h1><p>Do not include passwords, payment details or sensitive photos.</p>'+newTicketForm(req.query.reference,hidden(req.user),topics,ticketSuggestions(cachedHelp(),topics))));
 });
 app.post("/help/conversations/new",user,verifyForm,async(req,res)=>{
   const subject=field(req.body.subject,3,120),message=field(req.body.message,3,4000),topic=req.body.topic;
