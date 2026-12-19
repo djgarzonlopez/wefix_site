@@ -22,16 +22,25 @@ export function browserPreference(doc) {
 function writeCookie(doc,value) {
   try{doc.cookie=value;return true;}catch{return false;}
 }
-export function cleanLanding(location) {
-  return location.protocol==="https:"&&location.hostname==="wefix.pics"&&
-    ["","443"].includes(location.port)&&["/","/index.html"].includes(location.pathname)&&
-    !location.search&&publicAnchors.has(location.hash);
+// Public Help Centre pages may also load tags; private routes never do.
+const helpPage=/^\/help\/(?:categories|articles)\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const hosts=new Set(["wefix.pics","uat.wefix.pics"]);
+export const trackedHost=value=>hosts.has(value)?value:"wefix.pics";
+export function cleanLanding(location,host="wefix.pics") {
+  if(location.protocol!=="https:"||location.hostname!==trackedHost(host)||
+    !["","443"].includes(location.port)||location.search)return false;
+  if(["/","/index.html"].includes(location.pathname))return publicAnchors.has(location.hash);
+  return (location.pathname==="/help"||helpPage.test(location.pathname))&&["","#main"].includes(location.hash);
+}
+// Report the canonical page address only: never the query, fragment or referrer.
+export function pageLocation(location,host="wefix.pics") {
+  return "https://"+trackedHost(host)+(location.pathname==="/index.html"?"/":location.pathname);
 }
 export function consentState(accepted) {
   return {analytics_storage:accepted?"granted":"denied",ad_storage:"denied",ad_user_data:"denied",ad_personalization:"denied"};
 }
-export function startContainer({win,doc,id,load}) {
-  if(!load||!/^GTM-[A-Z0-9]{4,20}$/.test(id)||!cleanLanding(win.location)||
+export function startContainer({win,doc,id,load,host="wefix.pics"}) {
+  if(!load||!/^GTM-[A-Z0-9]{4,20}$/.test(id)||!cleanLanding(win.location,host)||
       browserPreference(doc)!=="accepted"||doc.getElementById("wefix-gtm"))return false;
   win.dataLayer=win.dataLayer||[];
   function gtag(){win.dataLayer.push(arguments);}
@@ -39,7 +48,7 @@ export function startContainer({win,doc,id,load}) {
   // Only the reviewed native GTM Consent Initialization tag can grant\n  // analytics_storage from the current cookie; never queue a stale grant.
   win.dataLayer.push({"gtm.start":Date.now(),event:"gtm.js"});
   // Configure GTM to use these explicit values, not the browser URL/referrer.
-  win.dataLayer.push({event:"wefix_page_view",page_location:"https://wefix.pics/",page_referrer:""});
+  win.dataLayer.push({event:"wefix_page_view",page_location:pageLocation(win.location,host),page_referrer:""});
   const script=doc.createElement("script");
   script.id="wefix-gtm";script.async=true;script.referrerPolicy="no-referrer";
   script.src="https://www.googletagmanager.com/gtm.js?id="+id;
@@ -67,9 +76,10 @@ export function init(win,doc) {
   const show=visible=>{options.hidden=!visible;settings.setAttribute("aria-expanded",String(visible));};
   const initial=browserPreference(doc);
   show(!initial);
-  let active=startContainer({win,doc,id:panel.dataset.container,load:panel.dataset.load==="yes"});
+  const host=trackedHost(panel.dataset.host);
+  let active=startContainer({win,doc,id:panel.dataset.container,load:panel.dataset.load==="yes",host});
   let withdrawalUnpersisted=false;
-  const analytics=createAnalytics({target:win,hasConsent:()=>browserPreference(doc)==="accepted",isActive:()=>active&&!withdrawalUnpersisted&&cleanLanding(win.location)});
+  const analytics=createAnalytics({target:win,hasConsent:()=>browserPreference(doc)==="accepted",isActive:()=>active&&!withdrawalUnpersisted&&cleanLanding(win.location,host)});
   win.wefixAnalytics=analytics;
   bindLandingAnalytics(doc,analytics);
   settings.addEventListener("click",()=>show(options.hidden));
@@ -94,7 +104,7 @@ export function init(win,doc) {
   };
   const reconcile=()=>{
     const choice=browserPreference(doc);
-    if(active&&!cleanLanding(win.location)){
+    if(active&&!cleanLanding(win.location,host)){
       // A same-document URL change does not unload an existing tag runtime.
       // Remove it by navigating under the normal request/loader guards.
       stop();
@@ -152,7 +162,7 @@ export function init(win,doc) {
       }
       withdrawalUnpersisted=false;
       channel?.postMessage("changed");
-      if(choice!==initial||(!active&&choice==="accepted"&&cleanLanding(win.location)))win.location.reload();
+      if(choice!==initial||(!active&&choice==="accepted"&&cleanLanding(win.location,host)))win.location.reload();
       else show(false);
     });
   }

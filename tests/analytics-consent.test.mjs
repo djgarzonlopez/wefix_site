@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {analyticsPage,analyticsCsp,renderAnalytics,consentChoice,websiteCsp} from "../server/analytics.mjs";
-import {readPreference,preferenceCookie,preferenceName,consentState,cleanLanding,startContainer,clearAnalyticsCookies,browserPreference} from "../js/analytics-consent.js";
+import {analyticsPage,analyticsCsp,renderAnalytics,consentChoice,websiteCsp,trackedPath,uatAnalytics,uatContainerId} from "../server/analytics.mjs";
+import {readPreference,preferenceCookie,preferenceName,consentState,cleanLanding,startContainer,clearAnalyticsCookies,browserPreference,pageLocation} from "../js/analytics-consent.js";
 const id="GTM-KP4VPD6Z", opts={approved:true,production:true,id};
 const accept=preferenceName+"=accepted",reject=preferenceName+"=rejected";
 test("policy and route gate preserve disabled HTML and strict CSP",()=>{
@@ -38,7 +38,7 @@ function fixture(cookie=accept,url="https://wefix.pics/"){
   return {doc,win,scripts};
 }
 test("loader does not make requests until approved response and explicit consent",()=>{
-  for(const [cookie,url,load] of [["","https://wefix.pics/",true],[reject,"https://wefix.pics/",true],[accept,"https://wefix.pics/",false],[accept,"https://wefix.pics/?email=private",true],[accept,"https://wefix.pics/#private",true],[accept,"http://wefix.pics/",true],[accept,"https://wefix.pics/help",true],[accept,"https://evil.example/",true]]){
+  for(const [cookie,url,load] of [["","https://wefix.pics/",true],[reject,"https://wefix.pics/",true],[accept,"https://wefix.pics/",false],[accept,"https://wefix.pics/?email=private",true],[accept,"https://wefix.pics/#private",true],[accept,"http://wefix.pics/",true],[accept,"https://wefix.pics/help/conversations",true],[accept,"https://wefix.pics/help?q=x",true],[accept,"https://uat.wefix.pics/help",true],[accept,"https://evil.example/",true]]){
     const f=fixture(cookie,url);assert.equal(startContainer({...f,id,load}),false);assert.equal(f.scripts.length,0);assert.equal(f.win.dataLayer,undefined);
   }
 });
@@ -108,4 +108,41 @@ test("cookie policy is a preference-only surface behind the same policy gate",()
     assert.equal(page.preferences,false);
     assert.equal(renderAnalytics("<body>policy</body>",page),"<body>policy</body>");
   }
+});
+
+test("public Help Centre pages are tracked; private, query and unknown paths are not",()=>{
+  for(const path of ["/","/index.html","/help","/help/categories/photos-and-quality","/help/articles/why-wont-my-photo-upload"])assert.equal(trackedPath(path),true,path);
+  for(const path of ["/help/conversations","/help/conversations/new","/help/guides/upload","/help/articles/Bad_Slug","/help/articles/a/b","/app","/billing/checkout","/sign-in","/privacy.html"])assert.equal(trackedPath(path),false,path);
+  const page=analyticsPage({...opts,path:"/help/articles/why-wont-my-photo-upload"},accept);
+  assert.equal(page.load,true);assert.match(websiteCsp("/help/articles/why-wont-my-photo-upload",page),/googletagmanager/);
+  for(const path of ["/help/conversations","/billing/checkout","/sign-in","/app"]){
+    const p=analyticsPage({...opts,path},accept);assert.equal(p.preferences,false,path);assert.equal(p.load,false,path);
+  }
+  assert.equal(analyticsPage({...opts,path:"/help",search:"?q=upload"},accept).preferences,false);
+});
+test("help pages report only their canonical address",()=>{
+  const f=fixture(accept,"https://wefix.pics/help/articles/why-wont-my-photo-upload");
+  assert.equal(startContainer({...f,id,load:true}),true);
+  assert.deepEqual(f.win.dataLayer.find(x=>x.event==="wefix_page_view"),{event:"wefix_page_view",page_location:"https://wefix.pics/help/articles/why-wont-my-photo-upload",page_referrer:""});
+  assert.equal(pageLocation(new URL("https://wefix.pics/index.html")),"https://wefix.pics/");
+  for(const url of ["https://wefix.pics/help#private","https://wefix.pics/help/articles/x?email=a","https://wefix.pics/help/conversations"])assert.equal(cleanLanding(new URL(url)),false,url);
+});
+test("UAT opens the gate with a test container only and never the production container",()=>{
+  assert.equal(uatAnalytics({MAI_LOGS_ENVIRONMENT:"uat"}),true);
+  assert.equal(uatAnalytics({MAI_LOGS_ENVIRONMENT:"uat",RELEASE_TAG:"v1.0.0"}),false);
+  assert.equal(uatAnalytics({MAI_LOGS_ENVIRONMENT:"production"}),false);
+  assert.equal(uatContainerId("GTM-KP4VPD6Z"),"");assert.equal(uatContainerId("GTM-TEST1234"),"GTM-TEST1234");
+  const noContainer=analyticsPage({uat:true,production:true,path:"/help",id:""},"");
+  assert.equal(noContainer.preferences,true);assert.equal(noContainer.load,false);assert.equal(noContainer.host,"uat.wefix.pics");
+  assert.match(renderAnalytics("<body>x</body>",noContainer),/data-host="uat\.wefix\.pics"/);
+  const prodId=analyticsPage({uat:true,production:true,path:"/help",id:uatContainerId("GTM-KP4VPD6Z")},accept);
+  assert.equal(prodId.load,false);
+  const test=analyticsPage({uat:true,production:true,path:"/help",id:uatContainerId("GTM-TEST1234")},accept);
+  assert.equal(test.load,true);
+  const f=fixture(accept,"https://uat.wefix.pics/help");
+  assert.equal(startContainer({...f,id:"GTM-TEST1234",load:true,host:"uat.wefix.pics"}),true);
+  assert.equal(f.win.dataLayer.find(x=>x.event==="wefix_page_view").page_location,"https://uat.wefix.pics/help");
+  const g=fixture(accept,"https://uat.wefix.pics/help");
+  assert.equal(startContainer({...g,id:"GTM-TEST1234",load:true}),false);
+  assert.equal(analyticsPage({uat:false,production:true,path:"/help",id:""},"").preferences,false);
 });
