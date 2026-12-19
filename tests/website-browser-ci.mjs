@@ -104,6 +104,16 @@ try {
     await page.getByRole("link",{name:"Getting started",exact:true}).click();
     await page.getByRole("link",{name:"A fixture help article",exact:true}).click();
     assert(await page.getByText("This is a published fixture.").isVisible());
+    // On short pages the footer reaches the viewport bottom; on long pages it
+    // remains in normal document flow instead of overlaying content.
+    const short=await page.evaluate(()=>({bottom:document.querySelector("footer").getBoundingClientRect().bottom,height:innerHeight,position:getComputedStyle(document.querySelector("footer")).position}));
+    assert(short.bottom>=short.height-1);
+    assert.notEqual(short.position,"fixed");
+    const previous=page.viewportSize();
+    await page.setViewportSize({width:previous.width,height:300});
+    const long=await page.evaluate(()=>({bottom:document.querySelector("footer").getBoundingClientRect().bottom+scrollY,height:innerHeight}));
+    assert(long.bottom>long.height);
+    await page.setViewportSize(previous);
     assert.equal(await page.getByText("Need more help?",{exact:true}).count(),0);
     assert.equal((await page.request.get(base+"/help/articles/wefix-ci-draft")).status(),404);
     await page.goto(base+"/help?q=fixture");
