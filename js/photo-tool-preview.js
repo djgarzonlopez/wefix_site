@@ -34,10 +34,10 @@ export function mountPhotoPreview(doc, win) {
   form.addEventListener("submit",e=>e.preventDefault());
   function route(){
     const match=/^#\/account(?:\/(settings|cards))?$/.exec(win.location.hash);
-    const account=!!match,section=match?.[1]||"overview";
-    $("v-fix").hidden=account;$("preview-account").hidden=!account;
+    const account=!!match,photos=win.location.hash==="#/photos",section=match?.[1]||"overview";
+    $("v-fix").hidden=account||photos;$("v-photos").hidden=!photos;$("preview-account").hidden=!account;
     for(const a of doc.querySelectorAll("[data-app-nav]")){
-      if(a.getAttribute("data-app-nav")===(account?"account":"fix"))a.setAttribute("aria-current","page");
+      if(a.getAttribute("data-app-nav")===(account?"account":photos?"photos":"fix"))a.setAttribute("aria-current","page");
       else a.removeAttribute("aria-current");
     }
     for(const a of doc.querySelectorAll("[data-account-nav]")){
