@@ -148,7 +148,8 @@ jobs:
           DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_SSH_KNOWN_HOSTS }}
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ github.token }}
-          GTM_CONTAINER_ID: ""
+          # UAT has its own test container; the receiver refuses the production ID.
+          GTM_CONTAINER_ID: ${{ vars.GTM_CONTAINER_ID }}
           STRIPE_MODE: test
           STRIPE_ACCOUNT_ID: ${{ vars.STRIPE_ACCOUNT_ID }}
           STRIPE_PUBLISHABLE_KEY: ${{ vars.STRIPE_PUBLISHABLE_KEY }}
