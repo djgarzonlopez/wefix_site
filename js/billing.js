@@ -210,10 +210,22 @@ $("pay").onclick=async()=>{
       ids.add(pkg.id);
     }
     mode=data.mode;key="wefix-checkout-v3-"+data.account+"-"+mode+"-"+data.ownerScope;catalogue=data.packages;
-    for(const pkg of catalogue){
-      const b=document.createElement("button");b.type="button";b.className="btn big";
+    const ordered=[...catalogue].sort((a,b)=>a.credits-b.credits);
+    const sameCurrency=ordered.every(p=>p.currency===ordered[0].currency);
+    const cheapest=sameCurrency&&ordered.length>1?ordered.reduce((a,b)=>b.amount*a.credits<a.amount*b.credits?b:a):null;
+    const best=cheapest&&ordered.every(p=>p===cheapest||p.amount*cheapest.credits>cheapest.amount*p.credits)?cheapest:null;
+    for(const [index,pkg] of ordered.entries()){
+      const b=document.createElement("button");b.type="button";b.className="wefix-package"+(pkg===best?" best":"");
       const fmt=new Intl.NumberFormat(undefined,{style:"currency",currency:pkg.currency});
-      b.textContent=pkg.credits+" credits — "+fmt.format(pkg.amount/100);
+      const add=(cls,label)=>{const span=document.createElement("span");span.className=cls;span.textContent=label;b.append(span);};
+      if(pkg===best)add("wefix-package-badge","Best value");
+      const names={small:"Small",medium:"Medium",large:"Large"};
+      const name=ordered.length===3?["Small","Medium","Large"][index]:Object.hasOwn(names,pkg.id)?names[pkg.id]:null;
+      if(name)add("wefix-package-name",name);
+      add("wefix-package-credits",new Intl.NumberFormat().format(pkg.credits)+" credits");
+      add("wefix-package-price",fmt.format(pkg.amount/100));
+      add("wefix-package-unit",fmt.format(pkg.amount/100/pkg.credits)+" per credit");
+      add("wefix-package-cta","Buy for "+fmt.format(pkg.amount/100));
       b.onclick=()=>start(pkg);$("package-list").append(b);
     }
     attempt=storedAttempt();
