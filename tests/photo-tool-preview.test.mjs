@@ -24,5 +24,9 @@ test("local file preview, responsive choices and account route without network",
   assert(prevented&&el("go").disabled);
   win.location.hash="#/account";listeners.get("window:hashchange")();
   assert(el("v-fix").hidden&&!el("preview-account").hidden);
+  win.location.hash="#/photos";listeners.get("window:hashchange")();
+  assert(el("v-fix").hidden&&el("preview-account").hidden&&!el("v-photos").hidden);
+  win.location.hash="#/fix";listeners.get("window:hashchange")();
+  assert(!el("v-fix").hidden&&el("v-photos").hidden);
   listeners.get("window:pagehide")({persisted:false});assert.deepEqual(revoked,["blob:fixture"]);
 });

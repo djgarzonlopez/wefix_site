@@ -69,3 +69,20 @@ test("sandbox balance is isolated by authenticated user, subject, account and mo
   assert.deepEqual(await live.creditBalance(user),{mode:"live",credits:null});
 });
 
+
+test("credit history returns only scoped fulfilled sandbox receipts and rejects foreign cursors",async()=>{
+  let authorized=true;
+  const pool={query:async(sql,args)=>{
+    assert.match(sql,/wefix_sandbox_credit_receipts/);assert.match(sql,/p.state='fulfilled'/);
+    assert.match(sql,/r.user_id=\$1 AND r.subject=\$2 AND p.user_id=\$1 AND p.subject=\$2/);
+    assert.deepEqual(args.slice(0,4),[user.id,user.subject,config.account,config.mode]);
+    if(sql.includes("AND r.purchase_id=$5"))return {rows:authorized?[{purchase_id:reference}]:[]};
+    assert.match(sql,/LIMIT 51/);
+    return {rows:[{id:reference,created_at:new Date("2026-12-19T00:00:00Z"),credits:20}]};
+  }};
+  const svc=purchases(pool,{},config,null,null,"https://uat.wefix.pics");
+  assert.deepEqual(await svc.creditHistory(user),{mode:"test",available:true,items:[{id:reference,date:"2026-12-19T00:00:00.000Z",credits:20,kind:"purchase"}],nextCursor:null});
+  authorized=false;await assert.rejects(svc.creditHistory(user,reference),{status:404});
+  const live=purchases({query:()=>assert.fail("live must not read sandbox receipts")},{},{...config,mode:"live"},null,null,"https://wefix.pics");
+  assert.deepEqual(await live.creditHistory(user),{mode:"live",available:false,items:[],nextCursor:null});
+});

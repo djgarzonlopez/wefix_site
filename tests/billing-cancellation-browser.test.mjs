@@ -4,7 +4,7 @@ const id="a82d84b4-9a65-4e78-b055-315b7ba5e218",ownerScope="a".repeat(64),key="w
 const pkg={id:"small",credits:10,amount:100,currency:"eur"};
 const pending={id,packageId:pkg.id,state:"pending",cancellable:true,resumable:true};
 let scenario=0;
-async function browser({outstanding=pending,cancelResult={...pending,state:"expired"},initialStorage=[],recovery=pending,statuses=[],storageBlocked=false,returnQuery="",returnResult=null,outstandingGate=null,rawOutstanding=false,checkoutGate=null},run){
+async function browser({outstanding=pending,cancelResult={...pending,state:"expired"},initialStorage=[],recovery=pending,statuses=[],storageBlocked=false,returnQuery="",returnResult=null,outstandingGate=null,rawOutstanding=false,checkoutGate=null,packages=[pkg]},run){
   const original=new Map(),storage=new Map(initialStorage),calls=[],nodes=new Map(),timers=new Map(),listeners=new Map();
   let timerId=0;const replaced=[];
   function install(name,value){original.set(name,Object.getOwnPropertyDescriptor(globalThis,name));Object.defineProperty(globalThis,name,{value,configurable:true,writable:true});}
@@ -22,7 +22,7 @@ async function browser({outstanding=pending,cancelResult={...pending,state:"expi
   install("sessionStorage",{getItem:access(k=>storage.get(k)??null),setItem:access((k,v)=>storage.set(k,v)),removeItem:access(k=>storage.delete(k))});
   install("fetch",async(path,options)=>{
     calls.push({path,options});
-    if(path.endsWith("/packages"))return Response.json({mode:"test",account:"acct_fixture",ownerScope,packages:[pkg]});
+    if(path.endsWith("/packages"))return Response.json({mode:"test",account:"acct_fixture",ownerScope,packages});
     if(path.endsWith("/checkout")&&checkoutGate){await checkoutGate;return Response.json({error:"unavailable"},{status:503});}
     if(path.endsWith("/return"))return returnResult?Response.json(returnResult):Response.json({error:"unavailable"},{status:503});
     if(path.endsWith("/outstanding")){if(outstandingGate)await outstandingGate;return Response.json(rawOutstanding?outstanding:{purchase:outstanding});}
@@ -50,6 +50,10 @@ test("verified cancellation exposes fresh packages without creating another paym
     await get("cancel-checkout").onclick();
     assert.equal(get("packages").hidden,false);
     assert.equal(get("package-list").children.length,1);
+    const card=get("package-list").children[0];
+    assert.equal(card.className,"wefix-package");
+    assert.ok(card.children.some(c=>c.textContent==="10 credits"));
+    assert.ok(card.children.some(c=>c.className==="wefix-package-cta"&&c.textContent.startsWith("Buy for ")));
     assert.equal(get("cancel-checkout").hidden,true);
     assert.equal(storage.has(key),false);
     assert.ok(calls.some(c=>c.path.endsWith("/"+id+"/cancel")&&c.options.method==="POST"));
@@ -193,5 +197,17 @@ test("checkout shows a loading indicator immediately while creating a payment fo
     assert.equal(get("payment-loading-label").textContent,"Loading secure payment form…");
     release();await opening;
     assert.equal(get("payment-loading").hidden,true);
+  });
+});
+
+test("three catalogue cards use actual prices and mark only the lowest unit price",async()=>{
+  const packages=[{id:"large_pack",credits:500,amount:2999,currency:"eur"},{id:"small_pack",credits:20,amount:249,currency:"eur"},{id:"medium_pack",credits:100,amount:799,currency:"eur"}];
+  await browser({outstanding:null,packages},async({get})=>{
+    const cards=get("package-list").children;
+    assert.equal(cards.length,3);
+    assert.deepEqual(cards.map(c=>c.children.find(n=>n.className==="wefix-package-name").textContent),["Small","Medium","Large"]);
+    assert.deepEqual(cards.map(c=>c.children.find(n=>n.className==="wefix-package-credits").textContent),["20 credits","100 credits","500 credits"]);
+    assert.deepEqual(cards.map(c=>c.className),["wefix-package","wefix-package","wefix-package best"]);
+    assert.ok(cards[2].children.some(c=>c.textContent==="Best value"));
   });
 });

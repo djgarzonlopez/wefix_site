@@ -7,3 +7,7 @@ Payment methods use the same embedded Stripe SetupIntent pattern as Hōkime and 
 The application creates test-mode card-only SetupIntents with on-session usage. Explicit save consent permits redisplay for future customer-initiated Checkout purchases. No automatic charge or subscription is created. The existing Checkout Session creation parameters remain unchanged. Live card management stays disabled until admitted separately.
 
 UAT: use existing test publishable/secret keys. If using a restricted key, grant SetupIntents write, Payment Methods read/write and Customers read/write. Test add, edit expiry, set default, remove (including the last card), decline, 3-D Secure, and saved-card reuse at embedded Checkout. Verify no real card details are entered. No new webhook or portal configuration is required.
+
+## Portal parity
+
+The shared customer header, My photos destination, account section, Buy credits catalogue cards and short-page footer reuse the existing WeFix UI. My photos and recent jobs explicitly remain unavailable until the isolated processing bridge is admitted. Credit history reads only fulfilled, owner-scoped sandbox receipts in UAT (50 per page), never the shared control ledger. Live job charges, refunds, and credit adjustments require agreement on the authoritative WeFix ledger and scoped processing contract. Account deletion will be self-service only, not a support ticket. Do not expose a customer deletion action until coordinated erasure, retention and payment reconciliation gates are satisfied.
