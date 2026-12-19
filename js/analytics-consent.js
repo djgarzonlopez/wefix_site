@@ -71,9 +71,9 @@ export function clearAnalyticsCookies(doc) {
 export function init(win,doc) {
   const panel=doc.getElementById("analytics-consent");
   if(!panel)return;
-  const settings=panel.querySelector(".analytics-settings"),options=panel.querySelector("#analytics-options");
+  const settings=[...doc.querySelectorAll("[data-cookie-settings]")];
   const status=panel.querySelector("[data-consent-status]");
-  const show=visible=>{options.hidden=!visible;settings.setAttribute("aria-expanded",String(visible));};
+  const show=visible=>{panel.hidden=!visible;for(const b of settings)b.setAttribute("aria-expanded",String(visible));};
   const initial=browserPreference(doc);
   show(!initial);
   const host=trackedHost(panel.dataset.host);
@@ -82,7 +82,13 @@ export function init(win,doc) {
   const analytics=createAnalytics({target:win,hasConsent:()=>browserPreference(doc)==="accepted",isActive:()=>active&&!withdrawalUnpersisted&&cleanLanding(win.location,host)});
   win.wefixAnalytics=analytics;
   bindLandingAnalytics(doc,analytics);
-  settings.addEventListener("click",()=>show(options.hidden));
+  for(const b of settings)b.addEventListener("click",()=>{
+    const opening=panel.hidden;show(opening);
+    if(opening)panel.querySelector("[data-choice]")?.focus();
+  });
+  doc.addEventListener("keydown",event=>{
+    if(event.key==="Escape"&&!panel.hidden&&browserPreference(doc)){show(false);settings[0]?.focus();}
+  });
   const stop=()=>{
     if(active){
       active=false;

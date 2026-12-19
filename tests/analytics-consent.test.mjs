@@ -146,3 +146,13 @@ test("UAT opens the gate with a test container only and never the production con
   assert.equal(startContainer({...g,id:"GTM-TEST1234",load:true}),false);
   assert.equal(analyticsPage({uat:false,production:true,path:"/help",id:""},"").preferences,false);
 });
+test("cookie settings live in the footer and the banner stays closed after a choice",()=>{
+  const html='<footer><nav aria-label="Footer"><a href="/terms.html">Terms</a></nav></footer></body>';
+  const first=renderAnalytics(html,analyticsPage({...opts,path:"/help"},""));
+  assert.match(first,/<a href="\/terms.html">Terms<\/a><button type="button" class="footer-cookie-settings" data-cookie-settings aria-controls="analytics-consent" aria-expanded="true">Cookie settings<\/button><\/nav>/);
+  assert.doesNotMatch(first,/<aside[^>]* hidden>/);
+  for(const cookie of [accept,reject]){
+    const later=renderAnalytics(html,analyticsPage({...opts,path:"/help"},cookie));
+    assert.match(later,/<aside id="analytics-consent"[^>]* hidden>/);assert.match(later,/aria-expanded="false">Cookie settings/);
+  }
+});

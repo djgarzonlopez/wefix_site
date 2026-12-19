@@ -62,20 +62,22 @@ export function analyticsCsp(page) {
     connect:" https://www.googletagmanager.com https://*.google-analytics.com"
   }:{script:"",image:"",connect:""};
 }
+// The banner opens on first visit; afterwards it stays closed and a
+// "Cookie settings" button in the footer reopens it.
+const footerNav=/(<nav aria-label="Footer">[\s\S]*?)(<\/nav>)/;
 export function renderAnalytics(html,page) {
   if(!page.preferences)return html;
   const id=containerId(page.containerId);
-  const expanded=page.choice?"false":"true";
   const markup='<link rel="stylesheet" href="/css/analytics-consent.css">'+
-    '<aside id="analytics-consent" class="analytics-consent" aria-label="Analytics preferences" data-container="'+id+'" data-load="'+(page.load?"yes":"no")+'" data-host="'+(page.host==="uat.wefix.pics"?"uat.wefix.pics":"wefix.pics")+'">'+
-    '<button type="button" class="analytics-settings" aria-expanded="'+expanded+'" aria-controls="analytics-options">Cookie settings</button>'+
-    '<section id="analytics-options"'+(page.choice?' hidden':'')+'><h2>Analytics cookies</h2>'+
+    '<aside id="analytics-consent" class="analytics-consent" aria-label="Cookie settings" data-container="'+id+'" data-load="'+(page.load?"yes":"no")+'" data-host="'+(page.host==="uat.wefix.pics"?"uat.wefix.pics":"wefix.pics")+'"'+(page.choice?' hidden':'')+'>'+
+    '<section id="analytics-options"><h2>Analytics cookies</h2>'+
     '<p>Optional analytics helps us understand how WeFix is used. We use Google Analytics for this purpose. You can accept or reject analytics and change your choice at any time. Essential website functions remain available.</p>'+
     '<p><a href="/privacy.html">Privacy policy</a> · <a href="/cookies.html">Cookie policy</a></p>'+
     '<div class="analytics-actions"><button type="button" data-choice="accepted">Accept analytics</button><button type="button" data-choice="rejected">Reject analytics</button></div>'+
     '<p role="status" data-consent-status>'+(page.choice==="accepted"?"Analytics accepted.":page.choice==="rejected"?"Analytics rejected.":"No preference saved.")+'</p></section></aside>'+
     '<script type="module" src="/js/analytics-consent.js"></script>';
-  return html.replace("</body>",markup+"</body>");
+  const settings='<button type="button" class="footer-cookie-settings" data-cookie-settings aria-controls="analytics-consent" aria-expanded="'+(page.choice?"false":"true")+'">Cookie settings</button>';
+  return html.replace(footerNav,(_,open,close)=>open+settings+close).replace("</body>",markup+"</body>");
 }
 
 export function websiteCsp(path,page) {
