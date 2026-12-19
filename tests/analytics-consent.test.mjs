@@ -50,9 +50,10 @@ test("loader initializes consent before GTM and only once",()=>{
   assert.equal(f.scripts.length,1);
   assert.equal(f.scripts[0].src,"https://www.googletagmanager.com/gtm.js?id="+id);
   assert.deepEqual(Array.from(f.win.dataLayer[0]),["consent","default",consentState(false)]);
-  assert.equal(f.win.dataLayer[1].event,"gtm.js");
-  assert.equal(f.win.dataLayer.length,3);
-  assert.deepEqual(f.win.dataLayer[2],{event:"wefix_page_view",page_location:"https://wefix.pics/",page_referrer:""});
+  assert.deepEqual(Array.from(f.win.dataLayer[1]),["consent","update",consentState(true)]);
+  assert.equal(f.win.dataLayer[2].event,"gtm.js");
+  assert.equal(f.win.dataLayer.length,4);
+  assert.deepEqual(f.win.dataLayer[3],{event:"wefix_page_view",page_location:"https://wefix.pics/",page_referrer:""});
 });
 test("withdrawal deletes only known GA cookie names",()=>{
   const writes=[];const doc={get cookie(){return "_ga=1; _ga_ABC=2; auth=3; "+accept},set cookie(v){writes.push(v)}};
