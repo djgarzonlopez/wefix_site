@@ -43,7 +43,7 @@ class MarketingParity(unittest.TestCase):
         hook = b'      if (window.wefixAnalytics) document.dispatchEvent(new Event("wefix:waitlist-joined"));\n'
         self.assertEqual(current.count(hook), 1)
         self.assertIn(b'      if (!res.ok) throw new Error(res.status);\n      form.reset();', current)
-        pricing_config = b'// Public prices from the WeFix control plane. If this fails, the placeholder text stays.\nconst PRICING_URL = "https://djgl.lol/wefix/api/pricing";\n\n'
+        pricing_config = b'// Public credit packs from this site (WEFIX_CREDIT_PACKAGES). If this fails, the placeholder text stays.\nconst PRICING_URL = "/api/pricing";\n\n'
         self.assertEqual(current.count(pricing_config), 1)
         self.assertTrue(current.endswith(b"\n})();\n"))
         marker = b"\n// ---------- live pricing ----------\n"

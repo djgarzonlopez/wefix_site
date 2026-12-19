@@ -120,6 +120,10 @@ async function user(req,res,next) {
 }
 function sameOrigin(req,res,next){if(req.get("origin")!==origin)return res.sendStatus(403);next();}
 registerBillingPreview(app,{...billing,user,sameOrigin,noStore,onWebhook:()=>worker.wake()});
+// Public price list for the landing page, from WEFIX_CREDIT_PACKAGES (the same
+// packages checkout sells). Stripe price IDs stay server-side.
+const publicPackages=billing.config.packages.map(({id,credits,amount,currency})=>({id,credits,amount,currency})).sort((a,b)=>a.credits-b.credits);
+app.get("/api/pricing",(_req,res)=>res.set("Cache-Control","public, max-age=300").json({packages:publicPackages}));
 const csrf=u=>createHmac("sha256",required("BETTER_AUTH_SECRET")).update("wefix-support-csrf-v1:"+u.sessionId).digest("hex");
 const safeEqual=(a,b)=>typeof a==="string"&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 function verifyForm(req,res,next){if(req.get("origin")!==origin||!safeEqual(req.body?.csrf,csrf(req.user)))return res.sendStatus(403);next();}

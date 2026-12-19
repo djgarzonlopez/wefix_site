@@ -7,8 +7,8 @@ const APP_URL = "/app";
 // While empty, the section is shown but the form is disabled ("Opening soon").
 const WAITLIST_URL = "https://djgl.lol/wefix/api/waitlist";
 
-// Public prices from the WeFix control plane. If this fails, the placeholder text stays.
-const PRICING_URL = "https://djgl.lol/wefix/api/pricing";
+// Public credit packs from this site (WEFIX_CREDIT_PACKAGES). If this fails, the placeholder text stays.
+const PRICING_URL = "/api/pricing";
 
 // ?theme=warm switches to palette B (navy / peach / sand) for comparing.
 (function theme() {
@@ -128,8 +128,7 @@ tabs.forEach((tab, i) => {
     return;
   }
   if (status) { status.hidden = false; status.textContent = "Loading current prices…"; }
-  const eur = (n, d) => "€" + Number(n).toLocaleString("en-IE", { minimumFractionDigits: d, maximumFractionDigits: d });
-  const credits = (n) => n + (n === 1 ? " credit" : " credits");
+  const credits = (n) => new Intl.NumberFormat("en-IE").format(n) + (n === 1 ? " credit" : " credits");
   const hideStatus = () => { if (status) { status.hidden = true; status.textContent = ""; } };
   const fallback = () => { hideStatus(); box.hidden = true; };
   const ctrl = typeof AbortController === "function" ? new AbortController() : null;
@@ -137,37 +136,34 @@ tabs.forEach((tab, i) => {
   fetch(PRICING_URL, { headers: { Accept: "application/json" }, signal: ctrl ? ctrl.signal : undefined })
     .then((r) => (r.ok ? r.json() : Promise.reject()))
     .then((p) => {
-      const packs = Array.isArray(p.packs) ? p.packs.filter((k) => k && typeof k.name === "string" && k.name.trim() && Number(k.credits) > 0 && Number(k.price_eur) >= 0) : [];
+      const packs = (Array.isArray(p && p.packages) ? p.packages : []).filter((k) => k &&
+        Number.isSafeInteger(k.credits) && k.credits > 0 && Number.isSafeInteger(k.amount) && k.amount > 0 &&
+        ["eur", "usd", "gbp", "cad", "aud"].includes(k.currency)).sort((a, b) => a.credits - b.credits);
       if (!packs.length) { fallback(); return; }
+      const money = (k, n, d) => new Intl.NumberFormat("en-IE", { style: "currency", currency: k.currency, minimumFractionDigits: d, maximumFractionDigits: d }).format(n);
+      const names = { small: "Small", medium: "Medium", large: "Large" };
       const grid = document.getElementById("pack-grid");
       grid.replaceChildren();
-      packs.forEach((k) => {
+      packs.forEach((k, i) => {
         const card = document.createElement("div");
         card.className = "pack-card";
-        const name = document.createElement("b"); name.textContent = k.name;
-        const price = document.createElement("span"); price.className = "pack-price"; price.textContent = eur(k.price_eur, 2);
-        const per = Number.isFinite(Number(k.per_credit_eur)) ? Number(k.per_credit_eur) : (k.price_eur / k.credits);
-        const small = document.createElement("small"); small.textContent = credits(k.credits) + " · " + eur(per, 3) + " per credit";
+        const name = document.createElement("b");
+        name.textContent = packs.length === 3 ? ["Small", "Medium", "Large"][i] : (Object.hasOwn(names, k.id) ? names[k.id] : credits(k.credits));
+        const price = document.createElement("span"); price.className = "pack-price"; price.textContent = money(k, k.amount / 100, 2);
+        const small = document.createElement("small"); small.textContent = credits(k.credits) + " · " + money(k, k.amount / 100 / k.credits, 3) + " per credit";
         card.append(name, price, small);
         grid.appendChild(card);
       });
-      const c = p.costs || {};
-      const costs = document.getElementById("pack-costs");
-      if (costs && [c.upscale, c.restore, c.both].every((n) => Number.isInteger(n) && n >= 0)) {
-        costs.textContent = "Upscale " + credits(c.upscale) + ". Restore " + credits(c.restore) + ". Restore and upscale together " + credits(c.both) + ".";
-      }
-      const note = document.getElementById("pack-note");
-      if (note) note.textContent = p.vat_included === false
-        ? "Upscaling, restoration and both together use the same credits."
-        : "Upscaling, restoration and both together use the same credits. Prices include VAT.";
       const row = document.getElementById("pack-from");
-      if (row) {
-        const low = Math.min(...packs.map((k) => Number.isFinite(Number(k.per_credit_eur)) ? Number(k.per_credit_eur) : (k.price_eur / k.credits)));
-        row.textContent = "from " + eur(low, 3) + " ";
+      if (row && packs.every((k) => k.currency === packs[0].currency)) {
+        const low = packs.reduce((a, b) => (b.amount * a.credits < a.amount * b.credits ? b : a));
+        row.textContent = "from " + money(low, low.amount / 100 / low.credits, 3) + " ";
         const sm = document.createElement("small"); sm.textContent = "per credit"; row.appendChild(sm);
       }
+      const note = document.getElementById("pack-note");
+      if (note) note.textContent = "Upscaling, restoration and both together use the same credits.";
       const launch = document.getElementById("pack-launch-note");
-      if (launch) launch.textContent = "Pack prices and credit costs are loaded from the current WeFix price list.";
+      if (launch) launch.textContent = "Pack prices are the ones charged at checkout.";
       hideStatus();
       box.hidden = false;
     })
