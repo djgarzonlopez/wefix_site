@@ -15,6 +15,7 @@ async function balance(){
   }catch{
     if(total)total.textContent="Credit balance unavailable";
     if(note)note.textContent="Your purchase history is available.";
+    if(nav)nav.textContent="Credits";
   }finally{loading=false;if(refreshQueued){refreshQueued=false;void balance();}}
 }
 function refresh(){if(/^#\/account(?:$|\/)/.test(location.hash))balance();}
@@ -24,3 +25,5 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState===
 window.addEventListener("pageshow",e=>{if(e.persisted)balance();});
 balance();
 if($("manage-cards"))import("./card-manager.js").then(({mountCardManager})=>mountCardManager(document,window)).catch(()=>{$("cards-status").textContent="Unable to load payment methods.";});
+
+if($("credit-history-table"))import("./credit-history.js").then(({mountCreditHistory})=>mountCreditHistory(document,window)).catch(()=>{$("credit-history-status").textContent="Unable to load credit history.";});
