@@ -242,7 +242,16 @@ class ReleaseContract(unittest.TestCase):
                     {"MAI_SUPPORT_CREDENTIAL_ADMISSION":"v2:"+"0"*64}, {"CHATWOOT_ACCOUNT_ID":"4"}, {"CHATWOOT_INBOX_ID":"8"}):
             with self.assertRaises(release.Hold):
                 release.validate_config({**enabled, **bad}, scope="uat")
+        # UAT may use its own test GTM container, never the production one.
+        out = release.render_config({**c, "GTM_CONTAINER_ID": "GTM-TEST1234"}, scope="uat")
+        self.assertIn("GTM_CONTAINER_ID=GTM-TEST1234\n", out["website.env"])
+        for bad in ("GTM-KP4VPD6Z", "gtm-test1234", "GTM-1"):
+            with self.assertRaises(release.Hold):
+                release.validate_config({**c, "GTM_CONTAINER_ID": bad}, scope="uat")
+        with self.assertRaises(release.Hold):
+            release.validate_config({**fixture(), "GTM_CONTAINER_ID": "GTM-TEST1234"})
         workflow = (ROOT/".github/workflows/deploy-uat.yml").read_text()
+        self.assertIn("GTM_CONTAINER_ID: ${{ vars.GTM_CONTAINER_ID }}", workflow)
         for key in ("CHATWOOT_API_ACCESS_TOKEN", "MAI_SUPPORT_CREDENTIAL_ADMISSION"):
             self.assertIn(key+": ${{ secrets."+key+" }}", workflow)
         with self.assertRaises(release.Hold):

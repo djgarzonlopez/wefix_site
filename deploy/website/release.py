@@ -44,6 +44,8 @@ LEGACY_IMAGE = re.compile(re.escape(LEGACY_REPOSITORY) + r"@sha256:[a-f0-9]{64}"
 # Deliberately narrow literal dotenv grammar. No dollar expansion, quotes,
 # backslashes, whitespace, comments or multiline secrets. URL-safe random
 # secrets and the expected provider tokens are supported.
+PRODUCTION_GTM = "GTM-KP4VPD6Z"
+GTM = re.compile(r"GTM-[A-Z0-9]{4,20}")
 VALUE = re.compile(r"[A-Za-z0-9._~:/@%?&+=,-]{1,4096}")
 WEBSITE = (
     "BETTER_AUTH_URL", "BETTER_AUTH_TRUSTED_ORIGINS", "GOOGLE_CLIENT_ID",
@@ -146,8 +148,13 @@ def validate_config(c, *, scope="production"):
         if support_disabled and key in ("CHATWOOT_API_ACCESS_TOKEN", "MAI_SUPPORT_CREDENTIAL_ADMISSION"):
             continue
         if key == "GTM_CONTAINER_ID":
-            require(not is_uat or not c.get(key), "Production analytics is disabled in UAT")
-            require(c.get(key, "") in ("", "GTM-KP4VPD6Z"), "GTM container is not the reviewed WeFix destination")
+            gtm = c.get(key, "")
+            if is_uat:
+                # UAT may use its own test container, never the production one.
+                require(gtm != PRODUCTION_GTM, "Production analytics is disabled in UAT")
+                require(gtm == "" or GTM.fullmatch(gtm), "Invalid UAT GTM container")
+            else:
+                require(gtm in ("", PRODUCTION_GTM), "GTM container is not the reviewed WeFix destination")
             continue
         if key == "WEFIX_CREDIT_PACKAGES":
             continue
