@@ -6,7 +6,7 @@ import {fileURLToPath} from "node:url";
 import {readFile} from "node:fs/promises";
 import {paymentConfig,stripeClient,verifyEvent} from "./stripe.mjs";
 import {purchases} from "./purchases.mjs";
-import {accountHeader,accountSubnav} from "./ui.mjs";
+import {accountHeader,accountSubnav,footer} from "./ui.mjs";
 import {sandboxCredits} from "./sandbox-credit-ledger.mjs";
 import {allocateCredits} from "./credit-allocation.mjs";
 import {engine,engineConfigured} from "./engine.mjs";
@@ -33,7 +33,9 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   if(!["test","live"].includes(config.mode))throw fail(503);
   const accountPage=(html,active)=>html.replace(/<header class="top">[\s\S]*?<\/header>/,accountHeader("account"))
     .replace("</head>",'<link rel="stylesheet" href="/css/account-nav.css"><script src="/js/auth.js" defer></script><script type="module" src="/js/account-ui.js"></script></head>')
-    .replace("<h1>Account</h1>","<h1>Account</h1>"+accountSubnav(active));
+    .replace("<h1>Account</h1>","<h1>Account</h1>"+accountSubnav(active))
+    .replace("<body>",'<body class="wefix-page-shell wefix-portal-shell">')
+    .replace("</body>",footer+"</body>");
   const checkoutPage=async(_req,res)=>{
     noStore(res);
     // Scoped to the payment document; never relax the marketing/help CSP.
@@ -75,6 +77,13 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
     res.redirect(303,"/app?"+(valid?"card_setup="+encodeURIComponent(id):"card_setup_error=1")+"#/account/cards");
   });
   app.get("/api/billing/packages",user,route(async req=>({mode:config.mode,account:config.account,ownerScope:createHash("sha256").update(JSON.stringify([req.user.id,req.user.subject,config.account,config.mode])).digest("hex"),packages:config.packages.map(p=>({id:p.id,credits:p.credits,amount:p.amount,currency:p.currency}))})));
+  app.get("/api/billing/credit-history",user,route(async req=>{
+    const params=new URL(req.originalUrl,"https://wefix.invalid").searchParams;
+    if([...params.keys()].some(k=>k!=="cursor")||params.getAll("cursor").length>1)throw fail(400);
+    const cursor=params.get("cursor");
+    if(cursor!==null&&(!uuid.test(cursor)||cursor==="00000000-0000-0000-0000-000000000000"))throw fail(400);
+    return service.creditHistory(req.user,cursor);
+  }));
   app.get("/api/billing/purchases",user,route(async req=>{
     const params=new URL(req.originalUrl,"https://wefix.invalid").searchParams;
     if([...params.keys()].some(k=>k!=="cursor")||params.getAll("cursor").length>1)throw fail(400);
