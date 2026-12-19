@@ -1,3 +1,4 @@
+import {pagination,historyQuery} from "./history-pagination.js";
 export const purchaseStates=Object.freeze({
   pending:{label:"Payment not yet verified",detail:"Check the existing purchase before paying again.",refresh:true,receipt:false},
   paid:{label:"Payment received — adding credits",detail:"Your credits will be allocated automatically. You do not need to pay again.",refresh:true,receipt:true},
@@ -22,8 +23,9 @@ export function purchaseView(p,mode="live"){
 }
 if(typeof document!=="undefined"){
   const $=id=>document.getElementById(id);
-  const list=$("purchase-list"),status=$("history-status"),refresh=$("refresh-history"),older=$("load-older");
-  let busy=false,mode=null,nextCursor=null,seen=new Set();
+  const list=$("purchase-list"),status=$("history-status"),refresh=$("refresh-history"),nav=$("purchase-pagination");
+  let busy=false,mode=null,retryPage=0,refreshQueued=false;
+  const pages=pagination(document,nav,load);
   async function api(path,body){
     const res=await fetch("/api/billing/"+path,{credentials:"same-origin",cache:"no-store",...(body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
     if(!res.ok)throw Error("Purchase information unavailable");
@@ -41,17 +43,17 @@ if(typeof document!=="undefined"){
     }
     article.append(row);return article;
   }
-  async function load(append=false){
-    if(busy||append&&!nextCursor)return;
-    const cursor=append?nextCursor:null;
-    busy=true;refresh.disabled=true;older.disabled=true;list.setAttribute("aria-busy","true");status.textContent=append?"Loading older purchases…":"Loading purchases…";
+  async function load(index=0){
+    if(busy){if(index===0)refreshQueued=true;return;}
+    const cursor=pages.cursor(index);retryPage=index;
+    busy=true;refresh.disabled=true;pages.busy(true);list.setAttribute("aria-busy","true");status.textContent="Loading purchases…";
     try{
-      const data=await api("purchases"+(cursor?"?cursor="+encodeURIComponent(cursor):""));
-      if(!["test","live"].includes(data.mode)||!Array.isArray(data.items)||data.items.length>50||
-        (append&&mode!==data.mode)||
-        !(data.nextCursor===null||validId(data.nextCursor)&&data.items.length===50&&data.nextCursor===data.items.at(-1)?.id&&data.nextCursor!==cursor))throw Error("Invalid history page");
+      const data=await api("purchases"+historyQuery(cursor));
+      if(!["test","live"].includes(data.mode)||!Array.isArray(data.items)||data.items.length>10||
+        (index>0&&mode!==data.mode)||
+        !(data.nextCursor===null||validId(data.nextCursor)&&data.items.length===10&&data.nextCursor===data.items.at(-1)?.id&&data.nextCursor!==cursor))throw Error("Invalid history page");
       // Validate the full page before changing the displayed history.
-      const ids=new Set(append?seen:[]);
+      const ids=new Set();
       for(const p of data.items){
         if(!["paid","fulfilled","review"].includes(p.state))throw Error("Unpaid purchase in history");
         purchaseView(p,data.mode);
@@ -61,12 +63,12 @@ if(typeof document!=="undefined"){
       const previousMode=mode;mode=data.mode;
       let cards;
       try{cards=data.items.map(card);}catch(err){mode=previousMode;throw err;}
-      if(append)list.append(...cards);else list.replaceChildren(...cards);
-      seen=ids;nextCursor=data.nextCursor;older.hidden=!nextCursor;refresh.hidden=true;
+      list.replaceChildren(...cards);
+      pages.accept(index,data.nextCursor);refresh.hidden=true;
       $("history-caption").textContent="Purchases are shown newest first. Only verified payments are shown.";
-      status.textContent=seen.size?(append&&!nextCursor?"All purchases loaded.":""):"No purchases yet.";
-    }catch{refresh.hidden=append;status.textContent=append?"Unable to load older purchases. Please try again.":"Unable to load purchase history. Please try again.";}
-    finally{busy=false;refresh.disabled=false;older.disabled=false;list.setAttribute("aria-busy","false");}
+      status.textContent=ids.size?"":"No purchases yet.";
+    }catch{refresh.hidden=false;status.textContent="Unable to load purchase history. Please try again.";}
+    finally{busy=false;refresh.disabled=false;pages.busy(false);list.setAttribute("aria-busy","false");if(refreshQueued){refreshQueued=false;void load(0);}}
   }
-  refresh.onclick=()=>load(false);older.onclick=()=>load(true);load();
+  refresh.onclick=()=>load(retryPage);window.addEventListener("wefix:balance-updated",()=>load(0));window.addEventListener("wefix:credits-changed",()=>load(0));load();
 }

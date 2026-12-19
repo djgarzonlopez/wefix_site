@@ -14,7 +14,7 @@ import {guides,guideArticles,relatedArticles,articleLinks,suggestedGuides,ticket
 import {SupportClient,topics,admitted} from "./support.mjs";
 import {validSupportReference,ticketPath,ticketSignInPath,ticketMessage} from "./support-reference.mjs";
 import {Unavailable,NotFound,validId,slugOK} from "./provider.mjs";
-import {esc,page,helpNav,signIn,contactNote,publicHelpPage,photoToolPreview,supportForm as renderSupportForm,newTicketForm} from "./ui.mjs";
+import {esc,page,signIn,contactNote,publicHelpPage,photoToolPreview,supportForm as renderSupportForm,newTicketForm} from "./ui.mjs";
 import {Telemetry,authorized,logsConfigured} from "./telemetry.mjs";
 import {websiteBilling,registerBillingPreview} from "./billing-preview.mjs";
 import {billingWorker} from "./billing-worker.mjs";
@@ -98,7 +98,7 @@ async function user(req,res,next) {
   req.user=u;next();
 }
 function sameOrigin(req,res,next){if(req.get("origin")!==origin)return res.sendStatus(403);next();}
-registerBillingPreview(app,{...billing,user,sameOrigin,noStore});
+registerBillingPreview(app,{...billing,user,sameOrigin,noStore,onWebhook:()=>worker.wake()});
 const csrf=u=>createHmac("sha256",required("BETTER_AUTH_SECRET")).update("wefix-support-csrf-v1:"+u.sessionId).digest("hex");
 const safeEqual=(a,b)=>typeof a==="string"&&Buffer.byteLength(a)===Buffer.byteLength(b)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
 function verifyForm(req,res,next){if(req.get("origin")!==origin||!safeEqual(req.body?.csrf,csrf(req.user)))return res.sendStatus(403);next();}
@@ -120,7 +120,7 @@ async function mutate(req,kind,fn) {
   try{return await fn();}finally{busy.delete(id);}
 }
 const hidden=u=>'<input type="hidden" name="csrf" value="'+csrf(u)+'"><input type="hidden" name="nonce" value="'+nonce()+'">';
-const ticketPage=(title,body)=>page(title,helpNav("tickets",true)+body+contactNote(),{privatePage:true,signedIn:true});
+const ticketPage=(title,body)=>page(title,body+contactNote(),{privatePage:true,signedIn:true});
 // Anonymous Help Centre remains available even if session verification fails.
 async function sendHelp(req,res,title,body){
   res.set("Cache-Control","private, no-store");

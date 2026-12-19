@@ -29,7 +29,7 @@ export function websiteBilling(pool,origin,env=process.env,fetchImpl=fetch){
   const service=purchases(pool,stripe,config,p=>{if(p.stripe_mode!=="live"||p.stripe_account!==config.account)throw fail(503);return allocateCredits(p,env,fetchImpl);},async u=>{const profile=await engine("profile",u,{},env,fetchImpl);if(!Number.isSafeInteger(profile.credits))throw fail(503);},origin,(operation,outcome)=>metrics.observe(operation,outcome));
   return {config,service,metrics,exposition:()=>billingExposition(pool,config,metrics)};
 }
-export function registerBillingPreview(app,{user,sameOrigin,noStore,config,service,metrics=new BillingMetrics()}){
+export function registerBillingPreview(app,{user,sameOrigin,noStore,config,service,metrics=new BillingMetrics(),onWebhook=()=>{}}){
   if(!["test","live"].includes(config.mode))throw fail(503);
   const accountPage=(html,active)=>html.replace(/<header class="top">[\s\S]*?<\/header>/,accountHeader("account"))
     .replace("</head>",'<link rel="stylesheet" href="/css/account-nav.css"><script src="/js/auth.js" defer></script><script type="module" src="/js/account-ui.js"></script></head>')
@@ -79,17 +79,17 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
   app.get("/api/billing/packages",user,route(async req=>({mode:config.mode,account:config.account,ownerScope:createHash("sha256").update(JSON.stringify([req.user.id,req.user.subject,config.account,config.mode])).digest("hex"),packages:config.packages.map(p=>({id:p.id,credits:p.credits,amount:p.amount,currency:p.currency}))})));
   app.get("/api/billing/credit-history",user,route(async req=>{
     const params=new URL(req.originalUrl,"https://wefix.invalid").searchParams;
-    if([...params.keys()].some(k=>k!=="cursor")||params.getAll("cursor").length>1)throw fail(400);
+    if([...params.keys()].some(k=>!["cursor","pageSize"].includes(k))||params.getAll("cursor").length>1||params.getAll("pageSize").length>1||params.has("pageSize")&&params.get("pageSize")!=="10")throw fail(400);
     const cursor=params.get("cursor");
     if(cursor!==null&&(!uuid.test(cursor)||cursor==="00000000-0000-0000-0000-000000000000"))throw fail(400);
-    return service.creditHistory(req.user,cursor);
+    return service.creditHistory(req.user,cursor,params.has("pageSize")?10:50);
   }));
   app.get("/api/billing/purchases",user,route(async req=>{
     const params=new URL(req.originalUrl,"https://wefix.invalid").searchParams;
-    if([...params.keys()].some(k=>k!=="cursor")||params.getAll("cursor").length>1)throw fail(400);
+    if([...params.keys()].some(k=>!["cursor","pageSize"].includes(k))||params.getAll("cursor").length>1||params.getAll("pageSize").length>1||params.has("pageSize")&&params.get("pageSize")!=="10")throw fail(400);
     const cursor=params.get("cursor");
     if(cursor!==null&&(!uuid.test(cursor)||cursor==="00000000-0000-0000-0000-000000000000"))throw fail(400);
-    return {mode:config.mode,...await service.history(req.user,cursor)};
+    return {mode:config.mode,...await service.history(req.user,cursor,params.has("pageSize")?10:50)};
   }));
   app.get("/api/billing/outstanding",user,route(async req=>({purchase:await service.outstanding(req.user)})));
   app.post("/api/billing/purchases/:id/recover",sameOrigin,user,json,route(async req=>{
@@ -128,7 +128,7 @@ export function registerBillingPreview(app,{user,sameOrigin,noStore,config,servi
     noStore(res);
     let event;
     try{event=verifyEvent(req.body,req.get("stripe-signature"),config.webhook);}catch{metrics.observe("webhook","error");return res.sendStatus(400);}
-    try{const handled=await service.enqueueWebhook(event);metrics.observe("webhook",handled?"success":"ignored");return res.json({received:true});}
+    try{const handled=await service.enqueueWebhook(event);if(handled)onWebhook();metrics.observe("webhook",handled?"success":"ignored");return res.json({received:true});}
     catch(err){metrics.observe("webhook","error");return res.sendStatus(err?.status===400?400:503);}
   });
 }

@@ -164,7 +164,8 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     if(!Number.isSafeInteger(credits)||credits<0)throw error(503);
     return {mode:config.mode,credits};
   }
-  async function creditHistory(user,cursor=null){
+  async function creditHistory(user,cursor=null,pageSize=50){
+    if(![10,50].includes(pageSize))throw error(400);
     // UAT uses the same fulfilled-receipt predicate as the balance. Never
     // read sandbox receipts for live customers or infer job/refund activity.
     if(config.mode!=="test")return {mode:config.mode,available:false,items:[],nextCursor:null};
@@ -183,12 +184,12 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
           SELECT created_at,purchase_id FROM wefix_sandbox_credit_receipts
           WHERE purchase_id=$5 AND user_id=$1 AND subject=$2
         ))
-      ORDER BY r.created_at DESC,r.purchase_id DESC LIMIT 51`,[user.id,user.subject,...scope,cursor]);
-    const items=result.rows.slice(0,50).map(r=>{
+      ORDER BY r.created_at DESC,r.purchase_id DESC LIMIT ${pageSize+1}`,[user.id,user.subject,...scope,cursor]);
+    const items=result.rows.slice(0,pageSize).map(r=>{
       if(!uuid.test(r.id)||!Number.isSafeInteger(r.credits)||r.credits<1)throw error(503);
       return {id:r.id,date:new Date(r.created_at).toISOString(),credits:r.credits,kind:"purchase"};
     });
-    return {mode:config.mode,available:true,items,nextCursor:result.rows.length>50?items.at(-1).id:null};
+    return {mode:config.mode,available:true,items,nextCursor:result.rows.length>pageSize?items.at(-1).id:null};
   }
   async function start(user,packageId,id){
     if(typeof id!=="string"||!uuid.test(id))throw error(400);
@@ -319,7 +320,8 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
     if(current.state==="pending")throw error(409);
     return publicPurchase(current);
   }
-  async function history(user,cursor=null){
+  async function history(user,cursor=null,pageSize=50){
+    if(![10,50].includes(pageSize))throw error(400);
     if(cursor!==null){
       // A cursor is a purchase UUID, not a browser-supplied timestamp.
       // Resolve ownership before paging and retain PostgreSQL microseconds.
@@ -333,9 +335,9 @@ export function purchases(pool,stripe,config,allocate,provision,origin,observe=(
           SELECT created_at,id FROM wefix_purchases
           WHERE id=$5 AND user_id=$1 AND subject=$2 AND stripe_account=$3 AND stripe_mode=$4
         ))
-      ORDER BY created_at DESC,id DESC LIMIT 51`,[user.id,user.subject,...scope,cursor]);
-    const rows=result.rows.slice(0,50);
-    return {items:rows.map(publicPurchase),nextCursor:result.rows.length>50?rows.at(-1).id:null};
+      ORDER BY created_at DESC,id DESC LIMIT ${pageSize+1}`,[user.id,user.subject,...scope,cursor]);
+    const rows=result.rows.slice(0,pageSize);
+    return {items:rows.map(publicPurchase),nextCursor:result.rows.length>pageSize?rows.at(-1).id:null};
   }
   async function receipt(id,user){
     const p=await owned(id,user);

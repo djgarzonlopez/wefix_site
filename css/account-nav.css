@@ -54,3 +54,17 @@
 .wefix-package-badge { align-self:flex-start; background:var(--accent); color:#fff; border-radius:999px; padding:.15rem .5rem; font-size:.7rem; font-weight:700; }
 .wefix-package-cta { margin-top:auto; padding:.7rem .4rem; border-radius:.6rem; text-align:center; color:#fff; background:var(--accent); font-weight:700; }
 @media(max-width:620px) { #package-list { grid-template-columns:1fr; } }
+
+.wefix-signout,.wefix-ticket-cta { margin-block:1.5rem; }
+.wefix-card-identity { display:flex; align-items:center; gap:.85rem; }
+.wefix-card-brand { display:inline-flex; align-items:center; justify-content:center; width:4.7rem; height:2.8rem; flex-shrink:0; border:1px solid #dfe1ea; border-radius:.55rem; background:#fff; color:#26334a; font-size:.72rem; font-weight:800; }
+.wefix-card-brand[data-brand=visa] { color:#1a1f71; font-size:1.2rem; font-style:italic; }
+.wefix-card-brand[data-brand=mastercard] { color:#a32b18; }
+.wefix-card-brand[data-brand=amex] { color:#006fcf; }
+.wefix-card-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; margin-block:1rem; }
+.wefix-card-fields label { display:grid; gap:.35rem; font-weight:600; }
+.wefix-card-fields select { width:100%; min-height:2.75rem; border:1px solid var(--line,#dfe1ea); border-radius:.5rem; padding:.5rem; font:inherit; background:var(--surface,#fff); color:inherit; }
+#card-edit-form .wefix-card-actions { justify-content:flex-end; }
+.wefix-pagination { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:.35rem; margin-block:1rem; }
+.wefix-pagination[hidden] { display:none; }
+.wefix-pagination button[aria-current=page] { background:var(--accent,#4b42de); color:white; }
