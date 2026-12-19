@@ -27,6 +27,8 @@ await context.routeWebSocket("**/*",ws=>{violations.push("Unexpected WebSocket")
 await context.route("**/*",async route=>{
   try {
     const req=route.request(),u=new URL(req.url());
+    if(u.href===origin+"/api/pricing"&&req.method()==="GET")
+      return route.fulfill({contentType:"application/json",body:JSON.stringify({packages:[]})});
     if(u.origin===origin){
       if(["/","/index.html","/privacy.html","/help/conversations"].includes(u.pathname)&&req.method()==="GET"){
         const page=analyticsPage({approved:true,production:true,path:u.pathname,search:u.search,id:dest.container},(await req.allHeaders()).cookie);
@@ -41,8 +43,6 @@ await context.route("**/*",async route=>{
       }
       return violation(route,"Unexpected first-party request");
     }
-    if(u.href==="https://djgl.lol/wefix/api/pricing"&&req.method()==="GET")
-      return route.fulfill({headers:{"access-control-allow-origin":origin},contentType:"application/json",body:JSON.stringify({packs:[],costs:{}})});
     if(u.href==="https://djgl.lol/wefix/api/waitlist"&&req.method()==="POST")
       return route.fulfill({status:failWaitlist?503:200,headers:{"access-control-allow-origin":origin},contentType:"application/json",body:JSON.stringify({ok:!failWaitlist})});
     const type=googleRequest(u.href,dest);

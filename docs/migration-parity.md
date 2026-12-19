@@ -14,9 +14,10 @@ uses root-relative links compatible with the backend CSP and nested paths.
 The first hosting cutover is not the native processing product cutover.
 The landing page continues to direct upload CTAs to
 https://djgl.lol/wefix and submits the existing waitlist form to
-https://djgl.lol/wefix/api/waitlist and reads public pack prices from
-https://djgl.lol/wefix/api/pricing. The landing-page-only CSP permits those
-exact existing waitlist and pricing URLs; authenticated routes remain same-origin.
+https://djgl.lol/wefix/api/waitlist. Public pack prices come from this
+site's /api/pricing, built from WEFIX_CREDIT_PACKAGES (the packs checkout
+sells). The landing-page-only CSP permits only that exact existing waitlist
+URL; authenticated routes remain same-origin.
 Native Better Auth and Help Centre/My Tickets are part of the same website,
 with the original header/footer and photo-tool CTA. Google sign-in returns
 to My Tickets, not a second photo app. The former native /app redirects

@@ -6,7 +6,7 @@ const require=createRequire(process.env.WEFIX_BROWSER_PACKAGE);
 const {chromium}=require("playwright");
 const base="http://127.0.0.1:8082";
 const waitlist="https://djgl.lol/wefix/api/waitlist";
-const pricing="https://djgl.lol/wefix/api/pricing";
+const pricing=base+"/api/pricing";
 const browser=await chromium.launch({headless:true});
 try {
   for(const viewport of [{width:1440,height:1000},{width:390,height:844}]){
@@ -18,7 +18,8 @@ try {
     let pricingFail=false;
     await page.route(pricing,async route=>{
       assert.equal(route.request().method(),"GET");
-      await route.fulfill({status:pricingFail?503:200,headers:{"access-control-allow-origin":base},contentType:"application/json",body:JSON.stringify({currency:"EUR",vat_included:true,packs:[{name:"Starter",credits:10,price_eur:5,per_credit_eur:0.5}],costs:{upscale:1,restore:2,both:3}})});
+      if(pricingFail)return route.fulfill({status:503,body:"unavailable"});
+      await route.continue();
     });
     let submissions=0;
     let fail=false;
@@ -35,9 +36,10 @@ try {
     page.on("response",response=>{if(response.url().startsWith(base+"/")&&/\/(?:assets|css|js)\//.test(response.url())&&response.status()>=400)assetErrors.push(response.url());});
     await page.goto(base+"/",{waitUntil:"networkidle"});
     await page.locator("#pack-live").waitFor({state:"visible"});
-    assert.equal(await page.locator("#pack-grid .pack-card b").textContent(),"Starter");
-    assert.match(await page.locator("#pack-costs").textContent(),/Restore 2 credits/);
-    assert.match(await page.locator("#pack-from").textContent(),/from €0.500/);
+    // CI's WEFIX_CREDIT_PACKAGES: one "small" pack, 10 credits for €1.00.
+    assert.equal(await page.locator("#pack-grid .pack-card b").textContent(),"Small");
+    assert.match(await page.locator("#pack-grid .pack-price").textContent(),/€1\.00/);
+    assert.match(await page.locator("#pack-from").textContent(),/from €0\.100/);
     assert.equal(await page.locator("#pack-status").isVisible(),false);
     assert.equal(await page.title(),"WeFix: upscale small photos, restore old ones");
     assert.equal(await page.locator(".compare input[type=range]").count(),6);
