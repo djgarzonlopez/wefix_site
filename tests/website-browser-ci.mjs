@@ -166,7 +166,7 @@ try {
     assert(await page.getByRole("button",{name:"Continue with Google"}).isVisible());
     assert(await page.getByText("Continue securely with your Google account to view and manage your support tickets.",{exact:true}).isVisible());
     assert.deepEqual(await page.locator("header nav a").allTextContents(),headerLabels);
-    assert.equal(await page.locator("a[href='mailto:support@wefix.pics']").count(),1);
+    assert.equal(await page.locator("a[href='mailto:support@wefix.pics']").count(),0);
     // Exercise the shipped anonymous support continuation, including the
     // real browser script. Intercept OAuth initiation only: no external login.
     const reference="550e8400-e29b-41d4-a716-446655440000";
