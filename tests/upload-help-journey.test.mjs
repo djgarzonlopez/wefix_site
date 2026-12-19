@@ -24,7 +24,15 @@ test("native preview allows local selection only and links to billing",()=>{
   assert.match(html,/id="go" type="submit" disabled/);
   assert.match(html,/Photo processing is not connected yet/);
   assert.match(html,/class="wrap wefix-account-row"/);
-  assert.match(html,/<\/nav><div class="wefix-account-actions"><a class="btn" href="\/billing\/checkout">Buy credits<\/a><button[^>]+data-signout>Sign out<\/button><\/div>/);
+  assert.match(html,/data-app-nav="photos" href="#\/photos"/);
+  assert.match(html,/class="wefix-credit-pill" href="#\/account"/);
+  assert.match(html,/data-app-nav="help" href="\/help"/);
+  assert.match(html,/class="wefix-page-shell wefix-portal-shell"/);
+  assert.match(html,/<footer class="site-footer">/);
+  assert.match(html,/Your photo library is not connected yet/);
+  assert.match(html,/<div class="wefix-panel-heading"><h2>Payment methods<\/h2><button[^>]+id="manage-cards"/);
+  assert.match(html,/id="credit-history-table"/);
+  assert.match(html,/href="\/help\/conversations\/new\?intent=delete-account">Request account deletion/);
   assert.match(html,/id="account-credits"/);
   assert.match(html,/Payment methods/);
   assert.match(html,/href="\/billing\/checkout"/);
